@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - 2026-12-06
+New
+- Home screen shortcut: `documents/inkterm.sh` is a scriptlet (supported by the Universal Hotfix that
+  comes with current jailbreaks). It shows up in the library as a book called "inkterm" with a terminal
+  icon; tapping it starts inkterm in landscape, with your `inkterm.conf` settings.
+- `deploy.sh` copies the shortcut along with the extension.
+
 ## 0.4.6 - 2026-12-06
 - Build: FBInk is pinned to the commit 0.4.x was built and tested with (`bab62e9`, newer than the
   v1.25.0 release) instead of whatever is newest, so builds are reproducible. Upgrading FBInk is now

@@ -26,7 +26,8 @@ Or by hand:
 
 
 Copy `kindle/extensions/inkterm` into the Kindle's `extensions/` folder (replace any older copy),
-then use KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
+and `kindle/documents/inkterm.sh` into its `documents/` folder for a home screen shortcut (needs the
+jailbreak hotfix's scriptlet support). Then tap "inkterm" in the library, or use KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
 
 While inkterm runs, the launcher pauses the Kindle UI and its Java framework so nothing else draws
 on the screen, and resumes them when you exit the shell. The KUAL menu has landscape and portrait

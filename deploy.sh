@@ -29,8 +29,8 @@ if ! nc -z -G 5 "$IP" "$PORT" 2>/dev/null && ! nc -z -w 5 "$IP" "$PORT" 2>/dev/n
 fi
 
 SSH="ssh -p $PORT -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=5"
-echo "== copying extension to /mnt/us/extensions/inkterm (version $(cat VERSION))"
+echo "== copying extension and home screen shortcut to the Kindle (version $(cat VERSION))"
 # The Kindle has no scp, so stream a tar archive over ssh. One connection: copy, then show the result.
-tar -C kindle/extensions --exclude '*.log' --exclude 'inkterm.conf' -cf - inkterm |
-	$SSH root@"$IP" 'tar -C /mnt/us/extensions -xf - && sync && ls -la /mnt/us/extensions/inkterm/bin && grep -o "<version>[^<]*" /mnt/us/extensions/inkterm/config.xml'
+tar -C kindle --exclude '*.log' --exclude 'inkterm.conf' -cf - extensions/inkterm documents/inkterm.sh |
+	$SSH root@"$IP" 'tar -C /mnt/us -xf - && sync && ls -la /mnt/us/extensions/inkterm/bin /mnt/us/documents/inkterm.sh && grep -o "<version>[^<]*" /mnt/us/extensions/inkterm/config.xml'
 echo "== deployed. Close KOReader and start inkterm from KUAL."
