@@ -338,9 +338,47 @@ static void close_keyboard(void)
 
 /* ---------- menu (F11, or two-finger tap) ---------- */
 
-enum { MI_ROTATE, MI_LARGER, MI_SMALLER, MI_REFRESH, MI_EXIT, MI_CLOSE, MENU_N };
-static const char *menu_items[MENU_N] = { "Rotate (quarter turn)", "Larger text", "Smaller text",
-					  "Full refresh",          "Exit inkterm", "Close menu" };
+enum { MI_ROTATE, MI_LARGER, MI_SMALLER, MI_LIGHT_UP, MI_LIGHT_DOWN, MI_REFRESH, MI_EXIT, MI_CLOSE, MENU_N };
+static const char *menu_items[MENU_N] = { "Rotate (quarter turn)", "Larger text",  "Smaller text",
+					  "Light brighter",        "Light dimmer", "Full refresh",
+					  "Exit inkterm",          "Close menu" };
+
+/* Frontlight, through the Kindle's power daemon (independent of the framework, so it works while
+ * the UI is frozen). Returns -1 if unavailable. */
+static int powerd_get(const char *prop)
+{
+	char cmd[96], b[32] = "";
+	snprintf(cmd, sizeof(cmd), "lipc-get-prop com.lab126.powerd %s 2>/dev/null", prop);
+	FILE *p = popen(cmd, "r");
+	if (!p)
+		return -1;
+	int v = -1;
+	if (fgets(b, sizeof(b), p)) {
+		char *q = b;
+		while (*q && (*q < '0' || *q > '9'))
+			q++;
+		if (*q)
+			v = atoi(q);
+	}
+	pclose(p);
+	return v;
+}
+
+static void light_step(int brighter)
+{
+	int cur = powerd_get("flIntensity");
+	if (cur < 0)
+		return;
+	int max  = powerd_get("flMaxIntensity");
+	max      = max > 0 ? max : 24;
+	int step = max >= 16 ? 2 : 1;
+	int v    = cur + (brighter ? step : -step);
+	v        = v < 0 ? 0 : v > max ? max : v;
+	char cmd[96];
+	snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.powerd flIntensity %d 2>/dev/null", v);
+	if (system(cmd) != 0)
+		fprintf(stderr, "inkterm: couldn't set the frontlight\n");
+}
 static int menu_open, menu_sel;
 static int menu_r0, menu_c0, menu_h, menu_w; /* where it is, in cells (for touch) */
 
@@ -404,8 +442,8 @@ static void menu_draw(void)
 {
 	int w = 30 < cols ? 30 : cols;
 	int h = MENU_N + 4 < rows ? MENU_N + 4 : rows;
-	uint32_t cp[34 * 12];
-	uint8_t  at[34 * 12];
+	uint32_t cp[34 * 16];
+	uint8_t  at[34 * 16];
 	char     line[64];
 	/* every line of the box starts blank, so nothing uninitialised can show */
 	for (int l = 0; l < h; l++)
@@ -424,8 +462,12 @@ static void menu_draw(void)
 		 "inkterm " INKTERM_VERSION, status);
 	menu_line(cp, at, w, 0, line, INK_ATTR_INVERSE | INK_ATTR_BOLD);
 	menu_line(cp, at, w, 1, "", INK_ATTR_INVERSE);
+	int light = powerd_get("flIntensity");
 	for (int i = 0; i < MENU_N && i + 2 < h - 1; i++) {
-		snprintf(line, sizeof(line), "%d  %s", i + 1, menu_items[i]);
+		if ((i == MI_LIGHT_UP || i == MI_LIGHT_DOWN) && light >= 0)
+			snprintf(line, sizeof(line), "%d  %s (%d)", i + 1, menu_items[i], light);
+		else
+			snprintf(line, sizeof(line), "%d  %s", i + 1, menu_items[i]);
 		menu_line(cp, at, w, i + 2, line, i == menu_sel ? INK_ATTR_BOLD : INK_ATTR_INVERSE);
 	}
 	menu_line(cp, at, w, h - 1, "Up/Down, Enter. Esc closes", INK_ATTR_INVERSE);
@@ -500,6 +542,13 @@ static void text_size(int larger)
 
 static void menu_activate(int item)
 {
+	/* light: stay in the menu so it can be pressed repeatedly */
+	if (item == MI_LIGHT_UP || item == MI_LIGHT_DOWN) {
+		menu_sel = item;
+		light_step(item == MI_LIGHT_UP);
+		menu_draw();
+		return;
+	}
 	menu_close();
 	switch (item) {
 	case MI_ROTATE:

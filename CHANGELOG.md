@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 - 2026-12-06
+New
+- Frontlight in the menu: "4 Light brighter" / "5 Light dimmer" (current level shown), in steps of 2 up to
+  the Kindle's maximum (powerd `flIntensity` / `flMaxIntensity`). The menu stays open so you can press
+  them repeatedly. The other items moved down: 6 Full refresh, 7 Exit, 8 Close.
+
 ## 0.8.0 - 2026-12-06
 New
 - Connect straight to another machine: set `SSH_HOST=you@your-mac.local` (and optionally `SSH_PORT`,
