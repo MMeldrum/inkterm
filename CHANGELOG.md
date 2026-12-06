@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+Fixes
+- Kindle home screen content (e.g. book titles) no longer shows through on start: the whole
+  framebuffer is cleared, including the margins outside the character grid.
+- The Kindle UI is properly put back on exit, whether you quit the shell or use KUAL → Stop.
+
+Changes
+- New launcher (`session.sh` / `restore.sh`), following KOReader's approach for current firmware:
+  hides the status bar (pillow), stops the `statusbar` job where present, pauses the window manager
+  (`awesome`) while inkterm runs; on exit undoes all of that, restores the saved screen, reopens the
+  home screen and does one full refresh.
+- `inkterm -V` prints the version (also logged at startup); version comes from the `VERSION` file.
+- `inkterm -F` does a single full flashing refresh and exits (used by the launcher on exit).
+
 ## 0.1.0 - 2026-12-06
 First working version on a 2022 Kindle (11th gen, MediaTek), jailbroken.
 - inkdisplay: e-ink cell display on FBInk. A2 refresh of the changed area while typing,

@@ -18,8 +18,12 @@ Produces static ARM binaries in `out/` and copies them into `kindle/extensions/i
 
 ## Install
 
-Copy `kindle/extensions/inkterm` into the Kindle's `extensions/` folder, then use
-KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
+Copy `kindle/extensions/inkterm` into the Kindle's `extensions/` folder (replace any older copy),
+then use KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
+
+While inkterm runs, the launcher hides the Kindle status bar and pauses the Kindle window manager;
+both are restored when you exit the shell or choose KUAL → inkterm → Stop. Log:
+`extensions/inkterm/inkterm.log`.
 
 ## Run by hand
 

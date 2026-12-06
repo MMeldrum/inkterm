@@ -6,8 +6,10 @@ FBINK_DIR ?= ../FBInk
 # Path to the static FBInk library you built for the same target (see FBInk's README for its build targets).
 FBINK_LIB ?= $(FBINK_DIR)/Release/libfbink.a
 
+VERSION   ?= $(shell cat ../VERSION 2>/dev/null || echo dev)
+
 CFLAGS  ?= -O2
-CFLAGS  += -std=gnu11 -Wall -Wextra -I$(FBINK_DIR)
+CFLAGS  += -std=gnu11 -Wall -Wextra -I$(FBINK_DIR) -DINKTERM_VERSION='"$(VERSION)"'
 # libvterm built for the same target (static library + include dir)
 VTERM_DIR ?= ../libvterm
 VTERM_LIB ?= $(VTERM_DIR)/.libs/libvterm.a

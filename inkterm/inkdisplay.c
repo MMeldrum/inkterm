@@ -205,7 +205,10 @@ static void *display_main(void *arg)
 		pthread_mutex_unlock(&S.mu);
 
 		if (clear) {
-			/* force every cell to be redrawn, then one full flashing refresh */
+			/* wipe the whole framebuffer, including the margins outside the cell grid
+			 * (otherwise whatever the Kindle UI drew there stays visible), then
+			 * force every cell to be redrawn and do one full flashing refresh */
+			fbink_cls(S.fd, &S.cfg, NULL, false);
 			for (size_t i = 0; i < (size_t) S.rows * S.cols; i++)
 				S.shown[i].cp = CELL_UNKNOWN;
 			draw_changes();

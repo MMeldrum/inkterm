@@ -14,7 +14,10 @@
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
  *   -c MS                       idle time before GL16 cleanup (default 1500)
- *   -p                          pause the Kindle framework (cvm) while running
+ *   -p                          pause the Kindle framework (cvm) while running (older firmware only;
+ *                               the KUAL launcher handles the UI on current firmware)
+ *   -F                          just do one full flashing refresh of whatever is on screen, then exit
+ *   -V                          print the version and exit
  *
  * Keys from the controlling terminal (e.g. the SSH session you started it from) are also
  * passed through, which is handy for testing. With -k, F12 does a full flashing refresh.
@@ -42,7 +45,12 @@
 
 #include <vterm.h>
 
+#include "fbink.h"
 #include "inkdisplay.h"
+
+#ifndef INKTERM_VERSION
+#define INKTERM_VERSION "dev"
+#endif
 
 /* ---------- state ---------- */
 
@@ -329,9 +337,29 @@ static void on_signal(int sig)
 	stop_flag = 1;
 }
 
+/* -F: one full GC16 flash of the current framebuffer contents (used by the launcher on exit) */
+static int flash_only(void)
+{
+	int fd = fbink_open();
+	if (fd < 0)
+		return 1;
+	FBInkConfig c = { 0 };
+	c.is_quiet    = true;
+	if (fbink_init(fd, &c) < 0) {
+		fbink_close(fd);
+		return 1;
+	}
+	c.wfm_mode    = WFM_GC16;
+	c.is_flashing = true;
+	fbink_refresh(fd, 0, 0, 0, 0, &c);
+	fbink_wait_for_complete(fd, LAST_MARKER);
+	fbink_close(fd);
+	return 0;
+}
+
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-f font] [-t TERM] [-c idle_ms] [-p] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -341,7 +369,7 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:s:f:t:c:ph")) != -1) {
+	while ((c = getopt(argc, argv, "k:s:f:t:c:pFVh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
@@ -349,12 +377,15 @@ int main(int argc, char **argv)
 		case 't': term = optarg; break;
 		case 'c': opt.idle_cleanup_ms = atoi(optarg); break;
 		case 'p': pause_fw = 1; break;
+		case 'F': return flash_only();
+		case 'V': printf("inkterm %s\n", INKTERM_VERSION); return 0;
 		default: usage(); return 2;
 		}
 	}
 	char *default_cmd[] = { "/bin/sh", NULL };
 	char **cmd = (optind < argc) ? argv + optind : default_cmd;
 
+	fprintf(stderr, "inkterm %s starting\n", INKTERM_VERSION);
 	if (ink_open(&opt) != 0) {
 		fprintf(stderr, "inkterm: could not open the e-ink framebuffer (run as root on the Kindle)\n");
 		return 1;
