@@ -22,6 +22,10 @@ if "$CLIENT" -V 2>&1 | grep -qi openssh; then
 	set -- -p "$PORT" -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
 		-o UserKnownHostsFile=/var/local/inkterm/known_hosts
 else
+	# Dropbear keeps known hosts in $HOME/.ssh/known_hosts and has no option to move it, so give it
+	# a persistent HOME (root's home may not survive a reboot).
+	mkdir -p /var/local/inkterm/.ssh 2>/dev/null
+	CLIENT_HOME=/var/local/inkterm
 	set -- -p "$PORT" -K 15
 fi
 [ -n "$KEY" ] && set -- "$@" -i "$KEY"
@@ -32,7 +36,11 @@ if (read -r -t 1 _ </dev/null) 2>/dev/null || [ $? -eq 1 ]; then HAVE_T=1; fi
 
 while :; do
 	printf '\033[H\033[2JConnecting to %s...\r\n' "$HOST"
-	"$CLIENT" -t "$@" "$HOST"
+	if [ -n "${CLIENT_HOME:-}" ]; then
+		HOME="$CLIENT_HOME" "$CLIENT" -t "$@" "$HOST"
+	else
+		"$CLIENT" -t "$@" "$HOST"
+	fi
 	status=$?
 	# 0: you logged out normally. 255: the connection failed or dropped (any other
 	# status is just the last remote command's, which also means a normal logout).

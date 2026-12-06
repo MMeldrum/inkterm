@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.4 - 2026-12-06
+- Dropbear (the Kindle's ssh client): known hosts are kept in `/var/local/inkterm/.ssh/known_hosts`
+  (persistent) by giving dbclient that as its HOME, since it has no option to move the file.
+  inkterm.conf explains making a key with `dropbearkey` and using the Mac's IP address.
+
 ## 0.8.3 - 2026-12-06
 - OpenSSH: host keys are remembered in `/var/local/inkterm/known_hosts` (persistent), so connecting
   doesn't ask about the host's authenticity again after a reboot. inkterm.conf explains where to keep

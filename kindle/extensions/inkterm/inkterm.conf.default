@@ -49,8 +49,10 @@ TOUCH_DEBUG=0
 # session there, reconnects if the connection drops, and ends when you log out. Empty = Kindle shell.
 # The Mac needs Remote Login on (System Settings > General > Sharing). With SSH_KEY set to a key file
 # on the Kindle (and its public key in the Mac's ~/.ssh/authorized_keys) there's no password prompt.
-# Keep the key in /var/local (e.g. /var/local/inkterm/id_mac), not on the USB drive (/mnt/us):
-# that's FAT, so the key looks world-readable and OpenSSH refuses to use it.
+# Keep the key in /var/local (e.g. /var/local/inkterm/id_mac), not on the USB drive (/mnt/us), which
+# is FAT (OpenSSH rejects keys there as world-readable). With Dropbear (the Kindle's usual client),
+# make it with: dropbearkey -t ed25519 -f /var/local/inkterm/id_mac
+# Use the Mac's IP address in SSH_HOST: the Kindle probably can't look up .local names.
 SSH_HOST=
 SSH_PORT=22
 SSH_KEY=
