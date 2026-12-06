@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 - 2026-12-06
+New
+- Connect straight to another machine: set `SSH_HOST=you@your-mac.local` (and optionally `SSH_PORT`,
+  `SSH_KEY`) in inkterm.conf, and inkterm opens an ssh session there instead of a Kindle shell.
+  Keepalives (OpenSSH `ServerAliveInterval`, Dropbear `-K`) notice a dead link; when the connection
+  drops it reconnects after 10 s (or press r now, l for a local Kindle shell, q to quit). Logging out
+  normally ends inkterm.
+- KUAL: "Start (landscape, Kindle shell even if SSH_HOST is set)"; `start.sh -L`.
+
 ## 0.7.4 - 2026-12-06
 - The default keyboard layout is now `uk-mac` (Apple UK). `KEYMAP=us` or `uk` in inkterm.conf for others.
 

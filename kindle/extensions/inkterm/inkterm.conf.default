@@ -44,3 +44,11 @@ TOUCH=1
 # inkterm.log; fixes (comma-separated): swap, invx, invy, rot1, rot2, rot3.
 TOUCH_FIXES=
 TOUCH_DEBUG=0
+
+# Connect straight to another machine (e.g. your Mac) instead of a Kindle shell: inkterm opens an ssh
+# session there, reconnects if the connection drops, and ends when you log out. Empty = Kindle shell.
+# The Mac needs Remote Login on (System Settings > General > Sharing). With SSH_KEY set to a key file
+# on the Kindle (and its public key in the Mac's ~/.ssh/authorized_keys) there's no password prompt.
+SSH_HOST=
+SSH_PORT=22
+SSH_KEY=

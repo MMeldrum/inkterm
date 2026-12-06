@@ -19,6 +19,7 @@ MODE="${3:-freeze}"
 PT="${4:-}"
 COLS="${5:-}"
 TEST="${6:-}"
+LOCAL="${7:-}"
 # Rotation / text size not given: use what was last chosen in inkterm's menu, else the defaults.
 STATEFILE="$D/inkterm.state"
 STATE_ROT=; STATE_COLS=; STATE_PT=
@@ -62,9 +63,12 @@ VISUAL_BELL=1
 TOUCH=1
 TOUCH_FIXES=
 TOUCH_DEBUG=0
+SSH_HOST=
+SSH_PORT=22
+SSH_KEY=
 [ -f "$D/inkterm.conf.default" ] && . "$D/inkterm.conf.default"
 [ -f "$D/inkterm.conf" ] && . "$D/inkterm.conf"
-echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS KEYMAP=$KEYMAP VISUAL_BELL=$VISUAL_BELL TOUCH=$TOUCH${TOUCH_FIXES:+ TOUCH_FIXES=$TOUCH_FIXES} FONT=${FONT:-auto}"
+echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS KEYMAP=$KEYMAP VISUAL_BELL=$VISUAL_BELL TOUCH=$TOUCH${TOUCH_FIXES:+ TOUCH_FIXES=$TOUCH_FIXES} FONT=${FONT:-auto}${SSH_HOST:+ SSH_HOST=$SSH_HOST}"
 
 # Font: the same one kterm gets when it asks for "Monospace", unless FONT is set.
 FONT="${INKTERM_FONT:-$FONT}"
@@ -155,6 +159,10 @@ if [ "$TOUCH" = 1 ]; then
 	[ "$TOUCH_DEBUG" = 1 ] && set -- -D "$@"
 	[ -n "$TOUCH_FIXES" ] && set -- -X "$TOUCH_FIXES" "$@"
 	set -- -x auto "$@"
+fi
+
+if [ -z "$TEST" ] && [ -z "$LOCAL" ] && [ -n "$SSH_HOST" ]; then
+	set -- "$@" -- /bin/sh "$D/bin/connect.sh" "$SSH_HOST" "$SSH_PORT" "$SSH_KEY"
 fi
 
 if [ -n "$TEST" ]; then

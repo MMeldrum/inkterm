@@ -6,6 +6,7 @@
 			{"name": "Start (portrait)",                  "priority": 3, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 0"},
 			{"name": "Start (landscape, larger text)",    "priority": 4, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -w 40"},
 			{"name": "Start (landscape, full UI stop: slow to exit)", "priority": 5, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -m stop"},
+			{"name": "Start (landscape, Kindle shell even if SSH_HOST is set)", "priority": 6, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -L"},
 			{"name": "Stop inkterm",                      "priority": 6, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/stop.sh"},
 			{"name": "Typing latency test",               "priority": 7, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -t"}
 		]}

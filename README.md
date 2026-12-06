@@ -39,6 +39,14 @@ entries, and a fallback that stops the Kindle framework entirely (more drastic, 
 Put overrides in `extensions/inkterm/inkterm.conf` on the Kindle (see `inkterm.conf.default` for
 the list), e.g. `FLASH_SCREENS=1` for less ghosting after scrolling. `deploy.sh` never overwrites it.
 
+## Connect straight to your Mac
+
+Set `SSH_HOST=you@your-mac.local` in `extensions/inkterm/inkterm.conf` (and turn on Remote Login on the
+Mac). Starting inkterm then opens an ssh session there instead of a Kindle shell; if the connection
+drops it offers to reconnect (automatically after 10 s), and logging out ends inkterm. For no password
+prompt, make a key on the Kindle, put its public half in the Mac's `~/.ssh/authorized_keys`, and set
+`SSH_KEY=` to the key file. KUAL → inkterm → "Kindle shell" ignores SSH_HOST.
+
 ## Run by hand
 
     inkterm -k auto -r 1 -T /path/to/mono.ttf -P 8 -- mosh you@host   # -r 1 = landscape (quarter turn)
