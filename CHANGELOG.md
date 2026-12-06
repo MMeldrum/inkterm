@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 - 2026-12-06
+- Build: FBInk is pinned to the commit 0.4.x was built and tested with (`bab62e9`, newer than the
+  v1.25.0 release) instead of whatever is newest, so builds are reproducible. Upgrading FBInk is now
+  a one-line change in `build-in-container.sh`. Also silences "fatal: No names found, cannot describe
+  anything." (FBInk's version stamp couldn't find a tag in the shallow clone; it's now passed in).
+
 ## 0.4.5 - 2026-12-06
 - Scrolling ghosting, properly this time. A2 only moves pixels from black/white to black/white
   (FBInk's own description), so redrawing anti-aliased text with it leaves residue that piles up as

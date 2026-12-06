@@ -4,12 +4,24 @@ set -eu
 cd /work
 CROSS=arm-linux-gnueabihf
 
-echo "== FBInk"
-if [ ! -d FBInk ]; then
-	git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/NiLuJe/FBInk.git
+# FBInk is pinned to a known-good commit so builds don't change when FBInk does.
+# To upgrade, change FBINK_REF (and FBINK_LABEL), rebuild and test on the Kindle.
+FBINK_REF=bab62e96716ef978dab52048eb4d1c79a8eecfa7
+FBINK_LABEL=master-bab62e9   # newer than the v1.25.0 release
+
+echo "== FBInk $FBINK_LABEL"
+if [ ! -d FBInk/.git ]; then
+	git init -q FBInk
+	git -C FBInk remote add origin https://github.com/NiLuJe/FBInk.git
+fi
+if [ "$(git -C FBInk rev-parse HEAD 2>/dev/null)" != "$FBINK_REF" ]; then
+	git -C FBInk fetch -q --depth 1 origin "$FBINK_REF"
+	git -C FBInk checkout -q --detach "$FBINK_REF"
+	git -C FBInk submodule update -q --init --recursive --depth 1
 fi
 make -C FBInk clean >/dev/null 2>&1 || true
-make -C FBInk CROSS_TC=$CROSS KINDLE=true staticlib
+# FBINK_VERSION given explicitly: the shallow checkout has no tags for 'git describe' to find
+make -C FBInk CROSS_TC=$CROSS KINDLE=true FBINK_VERSION="$FBINK_LABEL" staticlib
 [ -f FBInk/Release/libfbink.a ] || { echo "FBInk did not produce Release/libfbink.a"; exit 1; }
 
 echo "== libvterm (Debian armhf package)"
