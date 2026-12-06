@@ -22,6 +22,9 @@
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
  *   -c MS                       idle time before the cleanup refresh (default 1500)
+ *   -w WFM                      refresh mode for small updates (typing): A2 (default), DU, GL16, GC16, REAGL, AUTO
+ *   -W WFM                      refresh mode for large updates (scrolling, redraws): GC16 (default), ...
+ *   -l F                        an update is large if it covers at least this fraction of the terminal (0.25)
  *   -g N                        do a full flashing refresh at the next idle once N screens' worth of
  *                               fast (A2) updates have built up, e.g. from scrolling (default 2; 0 = never)
  *   -p                          pause the Kindle framework (cvm) while running (older firmware only;
@@ -397,7 +400,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -407,7 +410,7 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:T:P:C:s:r:f:t:c:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "k:T:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'T': opt.ot_font = optarg; break;
@@ -425,6 +428,9 @@ int main(int argc, char **argv)
 		case 'f': opt.font = (uint8_t) atoi(optarg); break;
 		case 't': term = optarg; break;
 		case 'c': opt.idle_cleanup_ms = atoi(optarg); break;
+		case 'w': opt.small_wfm = optarg; break;
+		case 'W': opt.large_wfm = optarg; break;
+		case 'l': opt.large_fraction = (float) atof(optarg); break;
 		case 'g': {
 			float g = (float) atof(optarg);
 			opt.flash_after_screens = g > 0 ? g : -1.0f;

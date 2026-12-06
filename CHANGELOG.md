@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.5 - 2026-12-06
+- Scrolling ghosting, properly this time. A2 only moves pixels from black/white to black/white
+  (FBInk's own description), so redrawing anti-aliased text with it leaves residue that piles up as
+  you scroll. Updates are now split by size: small ones (typing, cursor) still use A2 for speed,
+  large ones (at least 1/4 of the terminal: scrolling, redraws) use GC16 without a flash, which
+  goes "from any to any" with the least ghosting (~480 ms per scroll instead of ~150 ms).
+- Settings / options: `SMALL_WFM` (`-w`), `LARGE_WFM` (`-W`): A2, DU, GL16, GC16, REAGL, AUTO;
+  `LARGE_FRACTION` (`-l`).
+
 ## 0.4.4 - 2026-12-06
 - Settings file. The launcher reads `extensions/inkterm/inkterm.conf.default` (shipped) and then
   `extensions/inkterm/inkterm.conf` (yours: create it to override anything; deploys never touch it).

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "fbink.h"
@@ -35,6 +36,7 @@ static struct {
 	FBInkOTConfig otc;
 	int           cell_w, cell_h; /* pixels per character cell */
 	double        screen_area;    /* area of the character grid, pixels */
+	WFM_MODE_INDEX_T small_wfm, large_wfm;
 	int           x0, y0;         /* pixel origin of the grid (leftover space split evenly) */
 
 	/* shared with the main thread, protected by mu */
@@ -106,6 +108,25 @@ static size_t utf8_put(char *out, uint32_t cp)
 	out[3] = (char) (0x80 | (cp & 0x3F));
 	return 4;
 }
+
+/* waveform name -> FBInk constant; returns false for an unknown name */
+static bool parse_wfm(const char *name, WFM_MODE_INDEX_T *out)
+{
+	static const struct {
+		const char      *name;
+		WFM_MODE_INDEX_T wfm;
+	} map[] = { { "A2", WFM_A2 },     { "DU", WFM_DU },       { "GL16", WFM_GL16 },
+		    { "GC16", WFM_GC16 }, { "REAGL", WFM_REAGL }, { "AUTO", WFM_AUTO } };
+	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+		if (strcasecmp(name, map[i].name) == 0) {
+			*out = map[i].wfm;
+			return true;
+		}
+	return false;
+}
+
+/* A2 and DU only know black and white: they leave ghosting that needs a later cleanup. */
+static bool is_fast_wfm(WFM_MODE_INDEX_T w) { return w == WFM_A2 || w == WFM_DU; }
 
 /* ---------- drawing (display thread) ---------- */
 
@@ -280,7 +301,10 @@ static void *display_main(void *arg)
 		if (work) {
 			box b = draw_changes();
 			if (b.valid) {
-				refresh(&b, WFM_A2, false);
+				double area  = (double) (b.r - b.l) * (double) (b.b - b.t);
+				bool   large = S.screen_area > 0 && area >= (double) S.opt.large_fraction * S.screen_area;
+				WFM_MODE_INDEX_T wfm = large ? S.large_wfm : S.small_wfm;
+				refresh(&b, wfm, false);
 				struct timespec done;
 				now_mono(&done);
 				double lat = ms_between(&since, &done);
@@ -291,11 +315,16 @@ static void *display_main(void *arg)
 					S.stats.max_ms = lat;
 				pthread_mutex_unlock(&S.mu);
 
-				box_add(&ghost, b.l, b.t, b.r - b.l, b.b - b.t);
-				a2_area += (double) (b.r - b.l) * (double) (b.b - b.t);
-				now_mono(&deadline);
-				add_ms(&deadline, S.opt.idle_cleanup_ms);
-				has_deadline = true;
+				if (is_fast_wfm(wfm)) {
+					/* black & white only: schedule a greyscale cleanup of this area */
+					box_add(&ghost, b.l, b.t, b.r - b.l, b.b - b.t);
+					a2_area += area;
+				}
+				if (ghost.valid) {
+					now_mono(&deadline);
+					add_ms(&deadline, S.opt.idle_cleanup_ms);
+					has_deadline = true;
+				}
 			}
 			continue;
 		}
@@ -352,6 +381,14 @@ int ink_open(const ink_options *opt)
 		S.opt.idle_cleanup_ms = 1500;
 	if (S.opt.flash_after_screens == 0)
 		S.opt.flash_after_screens = 2.0f;
+	if (S.opt.large_fraction <= 0)
+		S.opt.large_fraction = 0.25f;
+	S.small_wfm = WFM_A2;
+	S.large_wfm = WFM_GC16;
+	if (S.opt.small_wfm && !parse_wfm(S.opt.small_wfm, &S.small_wfm))
+		fprintf(stderr, "inkdisplay: unknown waveform '%s', using A2 for small updates\n", S.opt.small_wfm);
+	if (S.opt.large_wfm && !parse_wfm(S.opt.large_wfm, &S.large_wfm))
+		fprintf(stderr, "inkdisplay: unknown waveform '%s', using GC16 for large updates\n", S.opt.large_wfm);
 	if (!opt)
 		S.opt.full_flash_every = 20;
 

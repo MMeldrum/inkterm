@@ -3,6 +3,16 @@
 #   FLASH_SCREENS=1
 # inkterm.conf is yours; deploys never touch it.
 
+# Refresh mode for small updates (typing) and large ones (scrolling, redraws).
+# A2: fastest (~150 ms), but only goes black/white -> black/white, so anti-aliased text ghosts.
+# DU: ~290 ms, any -> black/white.  GL16: ~370 ms, white -> any grey.
+# GC16: ~480 ms, any -> any, least ghosting (used here without the full-screen flash).
+# AUTO: let the Kindle's display driver choose.  Also REAGL.
+SMALL_WFM=A2
+LARGE_WFM=GC16
+# An update counts as large if it covers at least this fraction of the terminal.
+LARGE_FRACTION=0.25
+
 # Full flashing refresh at the next pause once this many screens' worth of fast (A2) updates
 # have built up, e.g. from scrolling. Lower = less ghosting, more flashes. 0 = never.
 FLASH_SCREENS=2

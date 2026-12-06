@@ -28,6 +28,10 @@ typedef struct {
 	                           * A key pressed during a cleanup waits for it (~370 ms), so keep this
 	                           * longer than your normal pauses between keystrokes. */
 	int     full_flash_every; /* full GC16 flash every N cleanups; 0 = never (default 20) */
+	const char *small_wfm;    /* waveform for small updates (typing): A2, DU, GL16, GC16, REAGL or AUTO (default A2) */
+	const char *large_wfm;    /* waveform for large updates (scrolling, redraws) (default GC16) */
+	float   large_fraction;   /* an update is "large" if it covers at least this fraction of the terminal
+	                           * (default 0.25) */
 	float   flash_after_screens; /* when the area redrawn with A2 since the last flash adds up to this
 	                              * many screens (e.g. scrolling), the idle cleanup is a full flashing
 	                              * GC16 instead of GL16. 0 = default (2.0), negative = never. */
