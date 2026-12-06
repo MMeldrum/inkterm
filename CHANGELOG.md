@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 - 2026-12-06
+New
+- TrueType/OpenType fonts, like kterm: `inkterm -T font.ttf -P points`. The character cell size is
+  measured from the font, and the grid is centred on the screen. Text is anti-aliased; while typing,
+  A2 shows it in pure black and white, and the idle GL16 cleanup restores the smooth edges.
+- The launcher uses the same font kterm gets for "Monospace" (via `fc-match`) at 8 pt, kterm's default.
+  Override with `INKTERM_FONT=/path/font.ttf`; falls back to the bitmap font if none is found.
+- KUAL: "Start (landscape, larger text)" is now 10 pt. `start.sh -p POINTS` sets any size.
+
 ## 0.3.1 - 2026-12-06
 Fixes
 - Landscape came out as upside-down portrait: the Kindle's upright orientation isn't framebuffer

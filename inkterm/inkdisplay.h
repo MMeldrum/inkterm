@@ -28,8 +28,10 @@ typedef struct {
 	                           * A key pressed during a cleanup waits for it (~370 ms), so keep this
 	                           * longer than your normal pauses between keystrokes. */
 	int     full_flash_every; /* full GC16 flash every N cleanups; 0 = never (default 20) */
-	uint8_t font;             /* FBInk font index; 0 = FBInk's default bitmap font */
-	uint8_t fontmult;         /* FBInk font scaling; 0 = FBInk's default for the screen */
+	uint8_t font;             /* FBInk bitmap font index; 0 = FBInk's default bitmap font */
+	uint8_t fontmult;         /* FBInk bitmap font scaling; 0 = FBInk's default for the screen */
+	const char *ot_font;      /* path to a TrueType/OpenType font (monospace!); NULL = use the bitmap font */
+	float       ot_size_pt;   /* its size in points (default 8, like kterm) */
 	bool    set_rotation;     /* rotate the screen while open (restored by ink_close) */
 	uint8_t rotation;         /* quarter turns relative to the orientation at startup:
 	                           * 0 = unchanged, 1 = a quarter turn, 2 = half turn, 3 = a quarter turn the other way.

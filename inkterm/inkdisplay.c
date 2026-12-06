@@ -30,6 +30,12 @@ static struct {
 	uint8_t     orig_rota; /* rotation before we changed it */
 	bool        rotated;
 
+	/* OpenType rendering (when opt.ot_font is set and loads) */
+	bool          ot;
+	FBInkOTConfig otc;
+	int           cell_w, cell_h; /* pixels per character cell */
+	int           x0, y0;         /* pixel origin of the grid (leftover space split evenly) */
+
 	/* shared with the main thread, protected by mu */
 	pthread_mutex_t mu;
 	pthread_cond_t  cv;
@@ -124,6 +130,46 @@ static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box
 	box_add(dirty, r.left, r.top, r.width, r.height);
 }
 
+/* OpenType version: fill the run's cells, then draw each non-space segment at its exact cell
+ * position (so nothing depends on how FBInk handles spaces or advances between segments). */
+static void draw_run_ot(int row, int c0, int c1, uint8_t attr, const cell *src, box *dirty)
+{
+	bool      inv = (attr & INK_ATTR_INVERSE) != 0;
+	int       x   = S.x0 + c0 * S.cell_w;
+	int       y   = S.y0 + row * S.cell_h;
+	FBInkRect r   = { (unsigned short) x, (unsigned short) y, (unsigned short) ((c1 - c0) * S.cell_w),
+			  (unsigned short) S.cell_h };
+
+	FBInkConfig fill = S.cfg; /* no_refresh, not inverted */
+	fill.is_inverted = false;
+	fbink_fill_rect_gray(S.fd, &fill, &r, false, inv ? 0x00 : 0xFF);
+
+	FBInkConfig pc = S.cfg;
+	pc.is_inverted = inv;  /* white glyphs on the black fill */
+	pc.is_bgless   = true; /* we already painted the background */
+	int c          = c0;
+	while (c < c1) {
+		while (c < c1 && (src[c].cp == ' ' || src[c].cp == 0))
+			c++;
+		if (c >= c1)
+			break;
+		int    start = c;
+		char   buf[4 * 512 + 1];
+		size_t n = 0;
+		while (c < c1 && src[c].cp != ' ' && src[c].cp != 0 && n + 4 < sizeof(buf)) {
+			uint32_t cp = src[c].cp;
+			n += utf8_put(buf + n, cp < 0x20 ? ' ' : cp);
+			c++;
+		}
+		buf[n] = '\0';
+		FBInkOTConfig oc  = S.otc;
+		oc.margins.left = (short int) (S.x0 + start * S.cell_w);
+		oc.margins.top  = (short int) y;
+		fbink_print_ot(S.fd, buf, &oc, &pc, NULL);
+	}
+	box_add(dirty, x, y, (c1 - c0) * S.cell_w, S.cell_h);
+}
+
 /* Draw every cell in snap_rows that differs from what's shown. Returns the changed pixel box. */
 static box draw_changes(void)
 {
@@ -145,7 +191,10 @@ static box draw_changes(void)
 			while (c < S.cols && want[c].attr == attr &&
 			       (want[c].cp != shown[c].cp || want[c].attr != shown[c].attr))
 				c++;
-			draw_run(row, start, c, attr, want, &dirty);
+			if (S.ot)
+				draw_run_ot(row, start, c, attr, want, &dirty);
+			else
+				draw_run(row, start, c, attr, want, &dirty);
 			memcpy(shown + start, want + start, sizeof(cell) * (size_t) (c - start));
 		}
 	}
@@ -313,6 +362,38 @@ int ink_open(const ink_options *opt)
 	}
 	S.rows = st.max_rows;
 	S.cols = st.max_cols;
+
+	if (S.opt.ot_font) {
+		if (fbink_add_ot_font(S.opt.ot_font, FNT_REGULAR) < 0) {
+			fprintf(stderr, "inkdisplay: could not load font %s, using the bitmap font\n", S.opt.ot_font);
+		} else {
+			S.otc.size_pt = S.opt.ot_size_pt > 0 ? S.opt.ot_size_pt : 8.0f;
+			/* Measure the cell: the width difference between 20 and 10 zeros gives the advance of
+			 * 10 characters without side bearings; one line's box height gives the line height. */
+			FBInkOTConfig m = S.otc;
+			m.compute_only  = true;
+			FBInkOTFit f10 = { 0 }, f20 = { 0 };
+			fbink_print_ot(S.fd, "0000000000", &m, &S.cfg, &f10);
+			fbink_print_ot(S.fd, "00000000000000000000", &m, &S.cfg, &f20);
+			int cw = (f20.bbox.width - f10.bbox.width) / 10;
+			int ch = f10.bbox.height;
+			if (cw > 0 && ch > 0 && (int) st.view_width >= cw * 10 && (int) st.view_height >= ch * 4) {
+				S.ot     = true;
+				S.cell_w = cw;
+				S.cell_h = ch;
+				S.cols   = (int) st.view_width / cw;
+				S.rows   = (int) st.view_height / ch;
+				S.x0     = ((int) st.view_width - S.cols * cw) / 2;
+				S.y0     = ((int) st.view_height - S.rows * ch) / 2;
+				fprintf(stderr, "inkdisplay: font %s at %.1fpt: cell %dx%d px\n", S.opt.ot_font,
+					(double) S.otc.size_pt, cw, ch);
+			} else {
+				fprintf(stderr, "inkdisplay: couldn't measure font %s (cell %dx%d), using the bitmap font\n",
+					S.opt.ot_font, cw, ch);
+				fbink_free_ot_fonts();
+			}
+		}
+	}
 	if (S.rows <= 0 || S.cols <= 0) {
 		fbink_close(S.fd);
 		return -1;
@@ -426,6 +507,10 @@ void ink_close(void)
 		pthread_mutex_unlock(&S.mu);
 		pthread_join(S.thr, NULL);
 		S.thr = 0;
+	}
+	if (S.ot) {
+		fbink_free_ot_fonts();
+		S.ot = false;
 	}
 	if (S.fd > 0) {
 		if (S.rotated) {

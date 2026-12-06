@@ -10,7 +10,10 @@
  *   -k auto|/dev/input/eventN   read a keyboard directly (e.g. Bluetooth). "auto" finds one
  *                               and keeps looking if it disconnects. Keys are grabbed so the
  *                               Kindle UI doesn't also receive them.
- *   -s N                        FBInk font scaling (bigger N = bigger text, fewer cells)
+ *   -T FILE                     TrueType/OpenType monospace font to use (e.g. what kterm uses);
+ *                               without it, FBInk's built-in bitmap font is used
+ *   -P PT                       size of that font in points (default 8, like kterm)
+ *   -s N                        bitmap font scaling (bigger N = bigger text, fewer cells)
  *   -r N                        rotate the screen while running, in quarter turns from the Kindle's
  *                               current orientation: 1 and 3 = the two landscape ways, 2 = upside down
  *                               (restored on exit)
@@ -390,7 +393,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -400,9 +403,11 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:s:r:f:t:c:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "k:T:P:s:r:f:t:c:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
+		case 'T': opt.ot_font = optarg; break;
+		case 'P': opt.ot_size_pt = (float) atof(optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
 		case 'r':
 			if (optarg[0] < '0' || optarg[0] > '3' || optarg[1]) {

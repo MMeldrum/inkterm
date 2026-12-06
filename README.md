@@ -35,6 +35,6 @@ entries, and a fallback that stops the Kindle framework entirely (more drastic, 
 
 ## Run by hand
 
-    inkterm -k auto -r 1 -s 2 -- mosh you@host     # -r 1 = landscape (quarter turn)
+    inkterm -k auto -r 1 -T /path/to/mono.ttf -P 8 -- mosh you@host   # -r 1 = landscape (quarter turn)
 
 See `inkterm -h` and the header comment in `inkterm/inkterm.c` for options.

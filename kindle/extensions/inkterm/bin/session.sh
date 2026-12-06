@@ -1,6 +1,6 @@
 #!/bin/sh
 # One inkterm session: take the screen from the Kindle UI, run inkterm, give the screen back.
-#   session.sh ROTATION SIZE MODE        (see start.sh)
+#   session.sh ROTATION SIZE MODE POINTS        (see start.sh)
 # Modes, based on KOReader's Kindle launcher (platform/kindle/koreader.sh):
 #   freeze  pause + SIGSTOP the Java framework (cvm), so nothing can draw; resuming is instant.
 #           (KOReader only does the cvm part on older firmware; here it's used on all.)
@@ -16,6 +16,7 @@ STATE=$RUN/state
 ROT="${1:-1}"
 SIZE="${2:-2}"
 MODE="${3:-freeze}"
+PT="${4:-8}"
 
 # 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
 [ -f /var/tmp/inkterm ] && rm -f /var/tmp/inkterm
@@ -35,7 +36,18 @@ if ! cp "$D/bin/inkterm" "$RUN/inkterm" || ! chmod +x "$RUN/inkterm"; then
 	rm -rf "$STATE"
 	exit 1
 fi
-echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, size $SIZE, mode $MODE"
+# Font: the same one kterm gets when it asks for "Monospace" (override with INKTERM_FONT=/path/to/font.ttf).
+FONT="${INKTERM_FONT:-}"
+if [ -z "$FONT" ] && command -v fc-match >/dev/null 2>&1; then
+	FONT=$(fc-match -f '%{file}' Monospace 2>/dev/null)
+fi
+if [ -n "$FONT" ] && [ -f "$FONT" ]; then
+	set -- -T "$FONT" -P "$PT"
+else
+	echo "session.sh: no TrueType monospace font found (fc-match: '$FONT'), using the bitmap font"
+	set -- -s "$SIZE"
+fi
+echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-bitmap} ${PT}pt"
 
 # Let KUAL close before we take over.
 sleep 1
@@ -80,7 +92,7 @@ if [ "$MODE" = freeze ]; then
 fi
 
 cd /mnt/us
-"$RUN/inkterm" -k auto -r "$ROT" -s "$SIZE"
+"$RUN/inkterm" -k auto -r "$ROT" "$@"
 echo "session.sh: inkterm exited with status $?"
 
 /bin/sh "$D/bin/restore.sh"
