@@ -46,6 +46,7 @@ FONT=
 SMALL_WFM=A2
 LARGE_WFM=GC16
 LARGE_FRACTION=0.25
+KEEP_AWAKE=1
 [ -f "$D/inkterm.conf.default" ] && . "$D/inkterm.conf.default"
 [ -f "$D/inkterm.conf" ] && . "$D/inkterm.conf"
 echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS FONT=${FONT:-auto}"
@@ -65,6 +66,16 @@ echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-
 
 # Let KUAL close before we take over.
 sleep 1
+
+# Keep the Kindle awake while inkterm runs (powerd is separate from the framework, so this works in
+# every mode). Remember the previous value so restore.sh can put it back.
+if [ "$KEEP_AWAKE" = 1 ]; then
+	PREV=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null | tr -cd "0-9")
+	if lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null; then
+		echo "${PREV:-0}" >"$STATE/awake"
+		echo "session.sh: keeping the Kindle awake"
+	fi
+fi
 
 if [ "$MODE" = stop ]; then
 	# Stopping the framework signals the processes it started; don't let that take us down.

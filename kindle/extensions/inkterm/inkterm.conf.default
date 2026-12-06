@@ -22,3 +22,7 @@ IDLE_MS=1500
 
 # Font file. Empty = the one kterm uses ("Monospace" via fc-match).
 FONT=
+
+# Keep the Kindle awake (no screensaver / sleep) while inkterm runs, so it doesn't drop Wi-Fi
+# mid-session. Restored on exit. 0 = let it sleep as usual.
+KEEP_AWAKE=1

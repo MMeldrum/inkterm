@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 - 2026-12-06
+- The Kindle stays awake while inkterm runs (`lipc-set-prop com.lab126.powerd preventScreenSaver 1`),
+  so it doesn't go to the screensaver or drop Wi-Fi mid-session. The previous setting is restored on
+  exit. `KEEP_AWAKE=0` in inkterm.conf turns this off.
+
 ## 0.5.1 - 2026-12-06
 Fixes
 - KUAL "Typing latency test" did nothing: the old `typewriter` reads keys from its standard input,

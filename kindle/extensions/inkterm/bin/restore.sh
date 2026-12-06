@@ -5,6 +5,11 @@ RUN=/var/tmp/inkterm-run
 STATE=$RUN/state
 [ -e "$STATE/active" ] || exit 0
 
+# Let the Kindle sleep again (previous screensaver setting).
+if [ -e "$STATE/awake" ]; then
+	lipc-set-prop com.lab126.powerd preventScreenSaver "$(cat "$STATE/awake")" 2>/dev/null
+fi
+
 if [ -e "$STATE/framework" ]; then
 	rm -rf "$STATE"
 	# Restarting the framework is a full restart of the Kindle UI and can take a minute or more,
