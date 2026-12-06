@@ -50,6 +50,9 @@ static struct {
 	bool            dirty_any, want_clear, want_bell, quit;
 	struct timespec first_change; /* when the oldest not-yet-displayed change happened */
 	struct timespec input_time;   /* oldest key press not yet shown on screen */
+	bool            ov_active, ov_changed;
+	int             ov_r, ov_c, ov_h, ov_w;
+	cell           *ov; /* ov_h * ov_w cells */
 	bool            input_pending;
 	ink_stats       stats;
 
@@ -300,6 +303,7 @@ static void *display_main(void *arg)
 		bool            work  = S.dirty_any || clear;
 		struct timespec since     = S.first_change;
 		struct timespec key_time  = S.input_time;
+		bool            ov_update = false;
 		bool            had_input = false;
 		if (work) {
 			had_input       = S.input_pending;
@@ -308,10 +312,16 @@ static void *display_main(void *arg)
 				memset(S.dirty_row, 1, (size_t) S.rows);
 			for (int row = 0; row < S.rows; row++) {
 				S.snap_rows[row] = S.dirty_row[row];
-				if (S.dirty_row[row])
-					memcpy(S.snap + (size_t) row * S.cols, S.want + (size_t) row * S.cols,
-					       sizeof(cell) * (size_t) S.cols);
+				if (!S.dirty_row[row])
+					continue;
+				memcpy(S.snap + (size_t) row * S.cols, S.want + (size_t) row * S.cols,
+				       sizeof(cell) * (size_t) S.cols);
+				if (S.ov_active && row >= S.ov_r && row < S.ov_r + S.ov_h)
+					memcpy(S.snap + (size_t) row * S.cols + S.ov_c, S.ov + (size_t) (row - S.ov_r) * S.ov_w,
+					       sizeof(cell) * (size_t) S.ov_w);
 			}
+			ov_update   = S.ov_changed;
+			S.ov_changed = false;
 			memset(S.dirty_row, 0, (size_t) S.rows);
 			S.dirty_any  = false;
 			S.want_clear = false;
@@ -364,7 +374,8 @@ static void *display_main(void *arg)
 			if (b.valid) {
 				double area  = (double) (b.r - b.l) * (double) (b.b - b.t);
 				bool   large = S.screen_area > 0 && area >= (double) S.opt.large_fraction * S.screen_area;
-				WFM_MODE_INDEX_T wfm = large ? S.large_wfm : S.small_wfm;
+				/* menus etc. get the clean greyscale mode, whatever their size */
+				WFM_MODE_INDEX_T wfm = (large || ov_update) ? S.large_wfm : S.small_wfm;
 				refresh(&b, wfm, false);
 				struct timespec done;
 				now_mono(&done);
@@ -566,7 +577,8 @@ int ink_open(const ink_options *opt)
 	S.snap      = calloc(n, sizeof(cell));
 	S.dirty_row = calloc((size_t) S.rows, 1);
 	S.snap_rows = calloc((size_t) S.rows, 1);
-	if (!S.want || !S.shown || !S.snap || !S.dirty_row || !S.snap_rows) {
+	S.ov        = calloc(n, sizeof(cell));
+	if (!S.want || !S.shown || !S.snap || !S.dirty_row || !S.snap_rows || !S.ov) {
 		ink_close();
 		return -1;
 	}
@@ -633,6 +645,63 @@ void ink_clear(void)
 	now_mono(&S.first_change);
 	pthread_cond_signal(&S.cv);
 	pthread_mutex_unlock(&S.mu);
+}
+
+static void mark_rows_dirty(int r0, int n)
+{
+	for (int r = r0; r < r0 + n && r < S.rows; r++)
+		if (r >= 0)
+			S.dirty_row[r] = 1;
+	if (!S.dirty_any) {
+		S.dirty_any = true;
+		now_mono(&S.first_change);
+	}
+}
+
+void ink_overlay_show(int row, int col, int rows, int cols, const uint32_t *cps, const uint8_t *attrs)
+{
+	if (rows <= 0 || cols <= 0 || row < 0 || col < 0 || row + rows > S.rows || col + cols > S.cols)
+		return;
+	pthread_mutex_lock(&S.mu);
+	if (S.ov_active)
+		mark_rows_dirty(S.ov_r, S.ov_h);
+	S.ov_r = row;
+	S.ov_c = col;
+	S.ov_h = rows;
+	S.ov_w = cols;
+	for (int i = 0; i < rows * cols; i++)
+		S.ov[i] = (cell){ cps[i] < 0x20 ? ' ' : cps[i], attrs[i] };
+	S.ov_active  = true;
+	S.ov_changed = true;
+	mark_rows_dirty(row, rows);
+	pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_overlay_hide(void)
+{
+	pthread_mutex_lock(&S.mu);
+	if (S.ov_active) {
+		S.ov_active  = false;
+		S.ov_changed = true;
+		mark_rows_dirty(S.ov_r, S.ov_h);
+		pthread_cond_signal(&S.cv);
+	}
+	pthread_mutex_unlock(&S.mu);
+}
+
+int ink_reopen(const ink_options *opt)
+{
+	ink_stats st;
+	ink_get_stats(&st);
+	ink_close();
+	int rc = ink_open(opt);
+	if (rc == 0) {
+		pthread_mutex_lock(&S.mu);
+		S.stats = st;
+		pthread_mutex_unlock(&S.mu);
+	}
+	return rc;
 }
 
 void ink_bell(void)
@@ -707,6 +776,8 @@ void ink_close(void)
 	free(S.snap);
 	free(S.dirty_row);
 	free(S.snap_rows);
+	free(S.ov);
+	S.ov = NULL;
 	S.want = S.shown = S.snap = NULL;
 	S.dirty_row = S.snap_rows = NULL;
 	S.fd = -1;

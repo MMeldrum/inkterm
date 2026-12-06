@@ -23,6 +23,7 @@
  *                               (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
+ *   -S FILE                     where the menu saves rotation / text size (read by the launcher)
  *   -n                          no visual bell (by default the screen flashes inverted on Ctrl-G / BEL)
  *   -K LAYOUT                   keyboard layout for -k: us (default), uk (PC), uk-mac (Apple UK)
  *   -c MS                       idle time before the cleanup refresh (default 1500)
@@ -38,7 +39,8 @@
  *   -V                          print the version and exit
  *
  * Keys from the controlling terminal (e.g. the SSH session you started it from) are also
- * passed through, which is handy for testing. With -k, F12 does a full flashing refresh.
+ * passed through, which is handy for testing. F11 opens the menu (rotate, text size, refresh,
+ * exit); F12 does a full flashing refresh.
  *
  * Examples:
  *   inkterm -k auto -s 2
@@ -80,6 +82,10 @@ static VTermPos     cursor;
 static int          cursor_visible = 1;
 static int          pty_fd         = -1;
 static volatile sig_atomic_t stop_flag;
+
+static ink_options opt; /* display options; the menu changes them at runtime */
+static pid_t       child_pid;
+static const char *state_path; /* -S: where the menu saves rotation / text size */
 
 static struct termios saved_tio;
 static int            stdin_is_tty, tty_raw;
@@ -326,6 +332,166 @@ static void close_keyboard(void)
 	mod_shift = mod_ctrl = mod_alt = 0;
 }
 
+/* ---------- menu (F11, or two-finger tap) ---------- */
+
+enum { MI_ROTATE, MI_LARGER, MI_SMALLER, MI_REFRESH, MI_EXIT, MI_CLOSE, MENU_N };
+static const char *menu_items[MENU_N] = { "Rotate (quarter turn)", "Larger text", "Smaller text",
+					  "Full refresh",          "Exit inkterm", "Close menu" };
+static int menu_open, menu_sel;
+static int menu_r0, menu_c0, menu_h, menu_w; /* where it is, in cells (for touch) */
+
+static void menu_line(uint32_t *cp, uint8_t *at, int w, int line, const char *text, uint8_t attr)
+{
+	for (int c = 0; c < w; c++) {
+		cp[line * w + c] = ' ';
+		at[line * w + c] = attr;
+	}
+	for (int c = 1, i = 0; text[i] && c < w - 1; c++, i++)
+		cp[line * w + c] = (unsigned char) text[i];
+}
+
+static void menu_draw(void)
+{
+	int w = 30 < cols ? 30 : cols;
+	int h = MENU_N + 4 < rows ? MENU_N + 4 : rows;
+	uint32_t cp[34 * 12];
+	uint8_t  at[34 * 12];
+	char     line[64];
+	menu_line(cp, at, w, 0, "inkterm " INKTERM_VERSION, INK_ATTR_INVERSE | INK_ATTR_BOLD);
+	menu_line(cp, at, w, 1, "", INK_ATTR_INVERSE);
+	for (int i = 0; i < MENU_N && i + 2 < h - 1; i++) {
+		snprintf(line, sizeof(line), "%d  %s", i + 1, menu_items[i]);
+		menu_line(cp, at, w, i + 2, line, i == menu_sel ? INK_ATTR_BOLD : INK_ATTR_INVERSE);
+	}
+	menu_line(cp, at, w, h - 1, "Up/Down, Enter. Esc closes", INK_ATTR_INVERSE);
+	menu_h  = h;
+	menu_w  = w;
+	menu_r0 = (rows - h) / 2;
+	menu_c0 = (cols - w) / 2;
+	ink_overlay_show(menu_r0, menu_c0, h, w, cp, at);
+	ink_flush();
+}
+
+static void menu_close(void)
+{
+	menu_open = 0;
+	ink_overlay_hide();
+	ink_flush();
+}
+
+static void save_state(void)
+{
+	if (!state_path)
+		return;
+	FILE *f = fopen(state_path, "w");
+	if (!f)
+		return;
+	fprintf(f, "# written by inkterm's menu; used when inkterm is started without explicit settings\n");
+	fprintf(f, "STATE_ROT=%u\n", opt.set_rotation ? (unsigned) opt.rotation : 0u);
+	if (opt.ot_font && opt.ot_fit_cols > 0)
+		fprintf(f, "STATE_COLS=%d\n", opt.ot_fit_cols);
+	else if (opt.ot_font)
+		fprintf(f, "STATE_PT=%g\n", (double) (opt.ot_size_pt > 0 ? opt.ot_size_pt : 8.0f));
+	else
+		fprintf(f, "STATE_SIZE=%u\n", (unsigned) opt.fontmult);
+	fclose(f);
+}
+
+/* Apply changed display options: reopen the display, resize the terminal (the program gets SIGWINCH). */
+static void reconfigure(void)
+{
+	if (ink_reopen(&opt) != 0) {
+		fprintf(stderr, "inkterm: could not reopen the display\n");
+		stop_flag = 1;
+		return;
+	}
+	ink_size(&rows, &cols);
+	vterm_set_size(vt, rows, cols);
+	struct winsize ws = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) cols };
+	ioctl(pty_fd, TIOCSWINSZ, &ws);
+	ink_clear();
+	for (int r = 0; r < rows; r++)
+		for (int c = 0; c < cols; c++)
+			render_cell(r, c);
+	ink_flush();
+	save_state();
+	fprintf(stderr, "inkterm: now %d x %d cells\n", cols, rows);
+}
+
+static void text_size(int larger)
+{
+	if (opt.ot_font && opt.ot_fit_cols > 0) {
+		int c = opt.ot_fit_cols + (larger ? -4 : 4);
+		opt.ot_fit_cols = c < 16 ? 16 : c > 160 ? 160 : c;
+	} else if (opt.ot_font) {
+		float pt = (opt.ot_size_pt > 0 ? opt.ot_size_pt : 8.0f) + (larger ? 1.0f : -1.0f);
+		opt.ot_size_pt = pt < 4 ? 4 : pt > 40 ? 40 : pt;
+	} else {
+		int m = (opt.fontmult ? opt.fontmult : 2) + (larger ? 1 : -1);
+		opt.fontmult = (uint8_t) (m < 1 ? 1 : m > 8 ? 8 : m);
+	}
+	reconfigure();
+}
+
+static void menu_activate(int item)
+{
+	menu_close();
+	switch (item) {
+	case MI_ROTATE:
+		opt.set_rotation = true;
+		opt.rotation     = (uint8_t) ((opt.rotation + 1) & 3);
+		reconfigure();
+		break;
+	case MI_LARGER: text_size(1); break;
+	case MI_SMALLER: text_size(0); break;
+	case MI_REFRESH: ink_full_refresh(); break;
+	case MI_EXIT: kill(child_pid, SIGHUP); break; /* the shell exits, then so do we */
+	default: break;
+	}
+}
+
+static void menu_toggle(void)
+{
+	if (menu_open) {
+		menu_close();
+	} else {
+		menu_open = 1;
+		menu_sel  = 0;
+		menu_draw();
+	}
+}
+
+/* Keys while the menu is open (they don't reach the program). */
+static void menu_key(int code)
+{
+	switch (code) {
+	case KEY_UP: menu_sel = (menu_sel + MENU_N - 1) % MENU_N; menu_draw(); break;
+	case KEY_DOWN: case KEY_TAB: menu_sel = (menu_sel + 1) % MENU_N; menu_draw(); break;
+	case KEY_ENTER: case KEY_KPENTER: case KEY_SPACE: menu_activate(menu_sel); break;
+	case KEY_ESC: case KEY_F11: case KEY_Q: menu_close(); break;
+	default:
+		if (code >= KEY_1 && code < KEY_1 + MENU_N)
+			menu_activate(code - KEY_1);
+	}
+}
+
+/* Same, for escape sequences arriving on stdin (testing over SSH). Returns 1 if consumed. */
+static int menu_stdin(const char *b, size_t n)
+{
+	if (n == 5 && memcmp(b, "\033[23~", 5) == 0) { /* F11 */
+		menu_toggle();
+		return 1;
+	}
+	if (!menu_open)
+		return 0;
+	if (n == 3 && memcmp(b, "\033[A", 3) == 0) menu_key(KEY_UP);
+	else if (n == 3 && memcmp(b, "\033[B", 3) == 0) menu_key(KEY_DOWN);
+	else if (n == 1 && (b[0] == '\r' || b[0] == '\n')) menu_key(KEY_ENTER);
+	else if (n == 1 && (b[0] == '\033' || b[0] == 'q')) menu_key(KEY_ESC);
+	else if (n == 1 && b[0] >= '1' && b[0] < '1' + MENU_N) menu_activate(b[0] - '1');
+	return 1; /* anything else is ignored while the menu is open */
+}
+
 static void handle_key(int code, int value)
 {
 	int down = value != 0; /* 1 = press, 2 = auto-repeat, 0 = release */
@@ -344,6 +510,14 @@ static void handle_key(int code, int value)
 	}
 	if (!down)
 		return;
+	if (code == KEY_F11 && !menu_open) {
+		menu_toggle();
+		return;
+	}
+	if (menu_open) {
+		menu_key(code);
+		return;
+	}
 
 	VTermModifier mod = VTERM_MOD_NONE;
 	if (mod_shift) mod |= VTERM_MOD_SHIFT;
@@ -369,7 +543,6 @@ static void handle_key(int code, int value)
 	case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4: case KEY_F5:
 	case KEY_F6: case KEY_F7: case KEY_F8: case KEY_F9: case KEY_F10:
 		k = VTERM_KEY_FUNCTION(code - KEY_F1 + 1); break;
-	case KEY_F11: k = VTERM_KEY_FUNCTION(11); break;
 	case KEY_F12:
 		ink_full_refresh(); /* reserved: manual de-ghost */
 		return;
@@ -511,22 +684,23 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-S statefile] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
 int main(int argc, char **argv)
 {
-	ink_options opt     = { .idle_cleanup_ms = 1500, .full_flash_every = 20 };
+	opt                 = (ink_options){ .idle_cleanup_ms = 1500, .full_flash_every = 20 };
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "nk:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "nS:k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'K': keymap_name = optarg; break;
 		case 'n': visual_bell = 0; break;
+		case 'S': state_path = optarg; break;
 		case 'T': opt.ot_font = optarg; break;
 		case 'B': opt.ot_font_bold = optarg; break;
 		case 'I': opt.ot_font_italic = optarg; break;
@@ -577,6 +751,7 @@ int main(int argc, char **argv)
 
 	struct winsize ws = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) cols };
 	pid_t          child = forkpty(&pty_fd, NULL, NULL, &ws);
+	child_pid            = child;
 	if (child < 0) {
 		perror("inkterm: forkpty");
 		ink_close();
@@ -661,8 +836,10 @@ int main(int argc, char **argv)
 			else {
 				struct timespec t;
 				clock_gettime(CLOCK_MONOTONIC, &t);
-				ink_note_input(&t);
-				cb_output(buf, (size_t) len, NULL);
+				if (!menu_stdin(buf, (size_t) len)) {
+					ink_note_input(&t);
+					cb_output(buf, (size_t) len, NULL);
+				}
 			}
 		}
 		if (i_kbd >= 0 && (pfd[i_kbd].revents & (POLLIN | POLLHUP | POLLERR)))

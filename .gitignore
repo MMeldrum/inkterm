@@ -13,3 +13,4 @@ kindle/extensions/inkterm/bin/typewriter
 kindle/extensions/inkterm/*.log
 .DS_Store
 kindle/extensions/inkterm/inkterm.conf
+kindle/extensions/inkterm/inkterm.state

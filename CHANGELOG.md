@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 - 2026-12-06
+New
+- Menu: press **F11** (on the Bluetooth keyboard, or in an SSH session you started inkterm from) to open
+  it over the terminal: 1 Rotate (quarter turn), 2 Larger text, 3 Smaller text, 4 Full refresh,
+  5 Exit inkterm, 6 Close menu. Up/Down + Enter, or press the number; Esc/F11 closes. Keys don't reach
+  the program while it's open, and the terminal keeps updating around it.
+- Rotation and text size change live: the display reopens and the terminal is resized, so programs
+  (vim, tmux, ...) redraw to fit.
+- Your choices are remembered in `extensions/inkterm/inkterm.state` and used the next time inkterm is
+  started without explicit settings (the home screen shortcut). KUAL entries still use what they say.
+- inkdisplay: overlay API (`ink_overlay_show/hide`, drawn with GC16) and `ink_reopen()`.
+- `inkterm -S FILE` (state file).
+
 ## 0.6.2 - 2026-12-06
 - Visual bell: when a program rings the bell (Ctrl-G, a tab completion with no match, ...) the screen
   briefly flashes inverted (two quick A2 refreshes, then the usual cleanup), at most about once a second.

@@ -13,13 +13,20 @@
 D=/mnt/us/extensions/inkterm
 RUN=/var/tmp/inkterm-run
 STATE=$RUN/state
-ROT="${1:-1}"
+ROT="${1:-}"
 SIZE="${2:-2}"
 MODE="${3:-freeze}"
 PT="${4:-}"
 COLS="${5:-}"
 TEST="${6:-}"
-[ -z "$PT" ] && [ -z "$COLS" ] && COLS=48
+# Rotation / text size not given: use what was last chosen in inkterm's menu, else the defaults.
+STATEFILE="$D/inkterm.state"
+STATE_ROT=; STATE_COLS=; STATE_PT=
+[ -f "$STATEFILE" ] && . "$STATEFILE"
+[ -z "$ROT" ] && ROT="${STATE_ROT:-1}"
+if [ -z "$PT" ] && [ -z "$COLS" ]; then
+	if [ -n "$STATE_PT" ]; then PT="$STATE_PT"; else COLS="${STATE_COLS:-48}"; fi
+fi
 
 # 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
 [ -f /var/tmp/inkterm ] && rm -f /var/tmp/inkterm
@@ -146,7 +153,7 @@ if [ -n "$TEST" ]; then
 	# Typing latency test: a "program" that just lets the terminal echo what you type.
 	set -- "$@" -- /bin/sh -c 'printf "Typing latency test\r\n\r\nType anything (Enter for new lines).\r\nWhen done: Enter, then Ctrl-D.\r\n\r\n"; exec cat >/dev/null'
 fi
-"$RUN/inkterm" -k auto -K "$KEYMAP" -r "$ROT" -g "$FLASH_SCREENS" -c "$IDLE_MS" -w "$SMALL_WFM" -W "$LARGE_WFM" -l "$LARGE_FRACTION" "$@"
+"$RUN/inkterm" -k auto -S "$STATEFILE" -K "$KEYMAP" -r "$ROT" -g "$FLASH_SCREENS" -c "$IDLE_MS" -w "$SMALL_WFM" -W "$LARGE_WFM" -l "$LARGE_FRACTION" "$@"
 echo "session.sh: inkterm exited with status $?"
 
 if [ -n "$TEST" ]; then

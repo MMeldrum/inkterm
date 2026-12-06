@@ -78,6 +78,12 @@ void ink_get(int row, int col, uint32_t *codepoint, uint8_t *attr);
 void ink_clear(void);
 /* Full flashing GC16 refresh of the current contents (clears accumulated ghosting). */
 void ink_full_refresh(void);
+/* Overlay: a block of cells (rows x cols at row,col) shown on top of the terminal, e.g. a menu.
+ * The terminal underneath keeps updating; hiding the overlay redraws it. cps/attrs: rows*cols. */
+void ink_overlay_show(int row, int col, int rows, int cols, const uint32_t *cps, const uint8_t *attrs);
+void ink_overlay_hide(void);
+/* Close and reopen with new options (rotation, font size, ...), keeping the stats. 0 on success. */
+int  ink_reopen(const ink_options *opt);
 /* Visual bell: briefly invert the screen (at most about once a second). */
 void ink_bell(void);
 /* Tell the display thread that a batch of ink_put calls is complete. */
