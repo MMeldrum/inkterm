@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1 - 2026-12-06
+New
+- Touch: a **two-finger tap** anywhere opens or closes the menu; while it's open, tap an item to choose
+  it, or tap outside to close. Swipes and long presses are ignored. The touchscreen is held exclusively
+  while inkterm runs, so taps don't reach the Kindle UI when it resumes.
+- Settings: `TOUCH=0` turns touch off; `TOUCH_DEBUG=1` logs every tap (raw and mapped) to inkterm.log;
+  `TOUCH_FIXES=` (swap, invx, invy, rot1-3) corrects the mapping if taps land on the wrong item.
+  `inkterm -x/-X/-D`. inkdisplay: `ink_view_size()`, `ink_cell_at()`.
+
 ## 0.7.0 - 2026-12-06
 New
 - Menu: press **F11** (on the Bluetooth keyboard, or in an SSH session you started inkterm from) to open

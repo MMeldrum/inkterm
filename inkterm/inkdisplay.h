@@ -70,6 +70,10 @@ typedef struct {
 int  ink_open(const ink_options *opt);
 /* Grid size in character cells. */
 void ink_size(int *rows, int *cols);
+/* Screen size in pixels, in the current rotation. */
+void ink_view_size(int *w, int *h);
+/* Which cell a screen pixel (current rotation) falls in; 0 if inside the grid, -1 if not. */
+int  ink_cell_at(int x, int y, int *row, int *col);
 /* Set one cell (Unicode codepoint; 0 or ' ' for blank). Out-of-range cells are ignored. */
 void ink_put(int row, int col, uint32_t codepoint, uint8_t attr);
 /* Read back what a cell is set to (useful for scrolling). */

@@ -37,3 +37,10 @@ KEYMAP=us
 # Visual bell: flash the screen inverted when a program rings the bell (Ctrl-G, tab completion
 # with no match, ...). 0 = off.
 VISUAL_BELL=1
+
+# Touchscreen: two-finger tap opens/closes the menu, tapping an item chooses it. 0 = don't use touch.
+TOUCH=1
+# If taps on menu items land on the wrong item, set TOUCH_DEBUG=1, tap a few times, and look at
+# inkterm.log; fixes (comma-separated): swap, invx, invy, rot1, rot2, rot3.
+TOUCH_FIXES=
+TOUCH_DEBUG=0

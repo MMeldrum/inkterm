@@ -23,6 +23,9 @@
  *                               (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
+ *   -x auto|/dev/input/eventN   touchscreen: two-finger tap opens the menu, taps choose items
+ *   -X FIXES                    touch mapping fixes, comma-separated: swap, invx, invy, rot1-3
+ *   -D                          log touches (raw and mapped), to calibrate -X
  *   -S FILE                     where the menu saves rotation / text size (read by the launcher)
  *   -n                          no visual bell (by default the screen flashes inverted on Ctrl-G / BEL)
  *   -K LAYOUT                   keyboard layout for -k: us (default), uk (PC), uk-mac (Apple UK)
@@ -49,6 +52,7 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -611,6 +615,224 @@ static void read_keyboard(void)
 	}
 }
 
+/* ---------- touchscreen: two-finger tap opens the menu, taps choose items ---------- */
+
+static int  touch_fd = -1;
+static char touch_path_opt[256];
+static int  t_minx, t_maxx = 1, t_miny, t_maxy = 1;
+static int  t_swap, t_invx, t_invy, t_rot_extra, t_debug; /* -X / -D: mapping fixes and logging */
+
+#define TSLOTS 10
+static struct {
+	int active, x, y;
+	int sx, sy; /* where it went down; INT_MIN until known */
+} tslot[TSLOTS];
+static int tcur; /* current MT slot */
+static struct {
+	int             on, maxc, moved, lastx, lasty;
+	struct timespec start;
+} gest;
+
+static int looks_like_touch(int fd)
+{
+	unsigned long abs[(ABS_MAX + 1) / (8 * sizeof(long)) + 1];
+	memset(abs, 0, sizeof(abs));
+	if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0)
+		return 0;
+	return test_bit(abs, ABS_MT_POSITION_X) && test_bit(abs, ABS_MT_POSITION_Y);
+}
+
+static int open_touch(void)
+{
+	char path[300];
+	int  fd = -1;
+	if (strcmp(touch_path_opt, "auto") != 0) {
+		fd = open(touch_path_opt, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	} else {
+		DIR *d = opendir("/dev/input");
+		struct dirent *e;
+		while (d && (e = readdir(d)) && fd < 0) {
+			if (strncmp(e->d_name, "event", 5) != 0)
+				continue;
+			snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
+			int f = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+			if (f < 0)
+				continue;
+			if (looks_like_touch(f) && !looks_like_keyboard(f)) {
+				fd = f;
+				fprintf(stderr, "inkterm: touchscreen %s\n", path);
+			} else {
+				close(f);
+			}
+		}
+		if (d)
+			closedir(d);
+	}
+	if (fd < 0)
+		return -1;
+	struct input_absinfo ax, ay;
+	if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax) == 0 && ax.maximum > ax.minimum) {
+		t_minx = ax.minimum;
+		t_maxx = ax.maximum;
+	}
+	if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay) == 0 && ay.maximum > ay.minimum) {
+		t_miny = ay.minimum;
+		t_maxy = ay.maximum;
+	}
+	/* exclusive: otherwise taps made now would reach the Kindle UI once it resumes */
+	ioctl(fd, EVIOCGRAB, 1);
+	for (int i = 0; i < TSLOTS; i++)
+		tslot[i].active = 0;
+	return fd;
+}
+
+static void close_touch(void)
+{
+	if (touch_fd >= 0) {
+		ioctl(touch_fd, EVIOCGRAB, 0);
+		close(touch_fd);
+		touch_fd = -1;
+	}
+}
+
+/* Raw touch coordinates -> cell, through the current rotation (+ any -X fixes). */
+static int touch_to_cell(int x, int y, int *row, int *col, double *px, double *py)
+{
+	double u = (double) (x - t_minx) / (double) (t_maxx - t_minx);
+	double v = (double) (y - t_miny) / (double) (t_maxy - t_miny);
+	if (t_swap) {
+		double t = u;
+		u        = v;
+		v        = t;
+	}
+	if (t_invx) u = 1 - u;
+	if (t_invy) v = 1 - v;
+	/* u,v are in the Kindle's own orientation; turn them like the screen was turned */
+	int    q = ((opt.set_rotation ? opt.rotation : 0) + t_rot_extra) & 3;
+	double sx, sy;
+	switch (q) {
+	case 1: sx = v; sy = 1 - u; break;
+	case 2: sx = 1 - u; sy = 1 - v; break;
+	case 3: sx = 1 - v; sy = u; break;
+	default: sx = u; sy = v; break;
+	}
+	int vw, vh;
+	ink_view_size(&vw, &vh);
+	*px = sx * vw;
+	*py = sy * vh;
+	return ink_cell_at((int) *px, (int) *py, row, col);
+}
+
+static void menu_tap(int x, int y)
+{
+	int    row = -1, col = -1;
+	double px, py;
+	int    inside = touch_to_cell(x, y, &row, &col, &px, &py) == 0;
+	if (t_debug)
+		fprintf(stderr, "inkterm: tap raw %d,%d -> screen %.0f,%.0f -> cell row %d col %d\n", x, y, px, py,
+			row, col);
+	if (!menu_open)
+		return;
+	if (inside && row >= menu_r0 && row < menu_r0 + menu_h && col >= menu_c0 && col < menu_c0 + menu_w) {
+		int item = row - menu_r0 - 2;
+		if (item >= 0 && item < MENU_N)
+			menu_activate(item);
+		return; /* title or hint line: ignore */
+	}
+	menu_close(); /* tap outside the menu */
+}
+
+/* One evdev event from the touchscreen (multitouch protocol B). */
+static void touch_event(const struct input_event *e)
+{
+	if (e->type == EV_ABS) {
+		switch (e->code) {
+		case ABS_MT_SLOT: tcur = e->value >= 0 && e->value < TSLOTS ? e->value : 0; break;
+		case ABS_MT_TRACKING_ID:
+			if (e->value >= 0) {
+				tslot[tcur].active = 1;
+				tslot[tcur].sx = tslot[tcur].sy = INT_MIN;
+			} else {
+				tslot[tcur].active = 0;
+			}
+			break;
+		case ABS_MT_POSITION_X: tslot[tcur].x = e->value; break;
+		case ABS_MT_POSITION_Y: tslot[tcur].y = e->value; break;
+		}
+		return;
+	}
+	if (e->type != EV_SYN || e->code != SYN_REPORT)
+		return;
+
+	/* end of a frame: look at all contacts */
+	int count = 0;
+	int slop  = (t_maxx - t_minx) / 25; /* moving more than 4% of the width isn't a tap */
+	for (int i = 0; i < TSLOTS; i++) {
+		if (!tslot[i].active)
+			continue;
+		count++;
+		if (tslot[i].sx == INT_MIN) {
+			tslot[i].sx = tslot[i].x;
+			tslot[i].sy = tslot[i].y;
+		}
+		if (abs(tslot[i].x - tslot[i].sx) > slop || abs(tslot[i].y - tslot[i].sy) > slop)
+			gest.moved = 1;
+		gest.lastx = tslot[i].x;
+		gest.lasty = tslot[i].y;
+	}
+	if (!gest.on && count > 0) {
+		gest.on    = 1;
+		gest.maxc  = 0;
+		gest.moved = 0;
+		clock_gettime(CLOCK_MONOTONIC, &gest.start);
+	}
+	if (gest.on && count > gest.maxc)
+		gest.maxc = count;
+	if (gest.on && count == 0) {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		double ms = (double) (now.tv_sec - gest.start.tv_sec) * 1000.0 +
+			    (double) (now.tv_nsec - gest.start.tv_nsec) / 1e6;
+		gest.on = 0;
+		if (t_debug)
+			fprintf(stderr, "inkterm: touch gesture: %d finger(s), %.0f ms, %s\n", gest.maxc, ms,
+				gest.moved ? "moved" : "still");
+		if (gest.moved || ms > 700)
+			return;
+		if (gest.maxc == 2)
+			menu_toggle();
+		else if (gest.maxc == 1)
+			menu_tap(gest.lastx, gest.lasty);
+	}
+}
+
+static void read_touch(void)
+{
+	struct input_event ev[64];
+	for (;;) {
+		ssize_t n = read(touch_fd, ev, sizeof(ev));
+		if (n < 0) {
+			if (errno == EAGAIN || errno == EINTR)
+				return;
+			close_touch();
+			return;
+		}
+		for (size_t i = 0; i < (size_t) n / sizeof(ev[0]); i++)
+			touch_event(&ev[i]);
+		if ((size_t) n < sizeof(ev))
+			return;
+	}
+}
+
+/* -X: comma-separated mapping fixes: swap, invx, invy, rot1, rot2, rot3 */
+static void parse_touch_opts(const char *o)
+{
+	t_swap      = strstr(o, "swap") != NULL;
+	t_invx      = strstr(o, "invx") != NULL;
+	t_invy      = strstr(o, "invy") != NULL;
+	t_rot_extra = strstr(o, "rot1") ? 1 : strstr(o, "rot2") ? 2 : strstr(o, "rot3") ? 3 : 0;
+}
+
 /* ---------- optional: pause the Kindle framework ---------- */
 
 static int framework_paused;
@@ -684,7 +906,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-S statefile] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-S statefile] [-x auto] [-X fixes] [-D] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -695,12 +917,15 @@ int main(int argc, char **argv)
 	int         pause_fw = 0;
 	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "nS:k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "Dx:X:nS:k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'K': keymap_name = optarg; break;
 		case 'n': visual_bell = 0; break;
 		case 'S': state_path = optarg; break;
+		case 'x': snprintf(touch_path_opt, sizeof(touch_path_opt), "%s", optarg); break;
+		case 'X': parse_touch_opts(optarg); break;
+		case 'D': t_debug = 1; break;
 		case 'T': opt.ot_font = optarg; break;
 		case 'B': opt.ot_font_bold = optarg; break;
 		case 'I': opt.ot_font_italic = optarg; break;
@@ -787,6 +1012,13 @@ int main(int argc, char **argv)
 	}
 	if (kbd_path_opt[0])
 		kbd_fd = open_keyboard();
+	if (touch_path_opt[0]) {
+		touch_fd = open_touch();
+		if (touch_fd < 0)
+			fprintf(stderr, "inkterm: no touchscreen found (two-finger menu unavailable; F11 still works)\n");
+		else
+			fprintf(stderr, "inkterm: touch range x %d-%d, y %d-%d\n", t_minx, t_maxx, t_miny, t_maxy);
+	}
 	if (pause_fw)
 		pause_framework();
 
@@ -798,13 +1030,15 @@ int main(int argc, char **argv)
 
 	char buf[8192];
 	while (!stop_flag) {
-		struct pollfd pfd[3];
-		int           n = 0, i_pty, i_stdin = -1, i_kbd = -1;
+		struct pollfd pfd[4];
+		int           n = 0, i_pty, i_stdin = -1, i_kbd = -1, i_touch = -1;
 		pfd[i_pty = n++] = (struct pollfd){ .fd = pty_fd, .events = POLLIN };
 		if (stdin_is_tty)
 			pfd[i_stdin = n++] = (struct pollfd){ .fd = STDIN_FILENO, .events = POLLIN };
 		if (kbd_fd >= 0)
 			pfd[i_kbd = n++] = (struct pollfd){ .fd = kbd_fd, .events = POLLIN };
+		if (touch_fd >= 0)
+			pfd[i_touch = n++] = (struct pollfd){ .fd = touch_fd, .events = POLLIN };
 
 		/* with no keyboard attached, wake every 2 s to look for one */
 		int timeout = (kbd_path_opt[0] && kbd_fd < 0) ? 2000 : -1;
@@ -844,6 +1078,8 @@ int main(int argc, char **argv)
 		}
 		if (i_kbd >= 0 && (pfd[i_kbd].revents & (POLLIN | POLLHUP | POLLERR)))
 			read_keyboard();
+		if (i_touch >= 0 && (pfd[i_touch].revents & (POLLIN | POLLHUP | POLLERR)))
+			read_touch();
 
 		vterm_screen_flush_damage(vts);
 		ink_flush();
@@ -852,6 +1088,7 @@ int main(int argc, char **argv)
 	if (tty_raw)
 		tcsetattr(STDIN_FILENO, TCSANOW, &saved_tio);
 	close_keyboard();
+	close_touch();
 	resume_framework();
 	kill(child, SIGHUP);
 	waitpid(child, NULL, WNOHANG);

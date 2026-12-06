@@ -519,6 +519,10 @@ int ink_open(const ink_options *opt)
 	S.screen_area = (double) st.font_w * S.cols * (double) st.font_h * S.rows; /* bitmap grid */
 	S.view_w      = (int) st.view_width;
 	S.view_h      = (int) st.view_height;
+	S.cell_w      = st.font_w; /* bitmap font cell geometry (replaced below for OT fonts) */
+	S.cell_h      = st.font_h;
+	S.x0          = st.view_hori_origin;
+	S.y0          = st.view_vert_origin;
 
 	if (S.opt.ot_font) {
 		if (fbink_add_ot_font(S.opt.ot_font, FNT_REGULAR) < 0) {
@@ -603,6 +607,24 @@ void ink_size(int *rows, int *cols)
 {
 	if (rows) *rows = S.rows;
 	if (cols) *cols = S.cols;
+}
+
+void ink_view_size(int *w, int *h)
+{
+	if (w) *w = S.view_w;
+	if (h) *h = S.view_h;
+}
+
+int ink_cell_at(int x, int y, int *row, int *col)
+{
+	if (S.cell_w <= 0 || S.cell_h <= 0 || x < S.x0 || y < S.y0)
+		return -1;
+	int c = (x - S.x0) / S.cell_w, r = (y - S.y0) / S.cell_h;
+	if (r >= S.rows || c >= S.cols)
+		return -1;
+	*row = r;
+	*col = c;
+	return 0;
 }
 
 void ink_put(int row, int col, uint32_t cp, uint8_t attr)
