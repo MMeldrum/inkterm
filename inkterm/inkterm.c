@@ -354,6 +354,52 @@ static void menu_line(uint32_t *cp, uint8_t *at, int w, int line, const char *te
 		cp[line * w + c] = (unsigned char) text[i];
 }
 
+/* Battery percentage (-1 if unknown) and whether it's charging: kernel power_supply first,
+ * then the Kindle's powerd. */
+static int battery_level(int *charging)
+{
+	*charging = 0;
+	DIR *d = opendir("/sys/class/power_supply");
+	struct dirent *e;
+	int level = -1;
+	while (d && (e = readdir(d)) && level < 0) {
+		if (e->d_name[0] == '.')
+			continue;
+		char path[320];
+		snprintf(path, sizeof(path), "/sys/class/power_supply/%s/capacity", e->d_name);
+		FILE *f = fopen(path, "r");
+		if (!f)
+			continue;
+		if (fscanf(f, "%d", &level) != 1)
+			level = -1;
+		fclose(f);
+		snprintf(path, sizeof(path), "/sys/class/power_supply/%s/status", e->d_name);
+		if ((f = fopen(path, "r"))) {
+			char st[32] = "";
+			if (fgets(st, sizeof(st), f) && strncmp(st, "Charging", 8) == 0)
+				*charging = 1;
+			fclose(f);
+		}
+	}
+	if (d)
+		closedir(d);
+	if (level < 0) {
+		FILE *p = popen("lipc-get-prop com.lab126.powerd battLevel 2>/dev/null", "r");
+		if (p) {
+			char b[32] = "";
+			if (fgets(b, sizeof(b), p)) {
+				char *q = b;
+				while (*q && (*q < '0' || *q > '9'))
+					q++;
+				if (*q)
+					level = atoi(q);
+			}
+			pclose(p);
+		}
+	}
+	return level >= 0 && level <= 100 ? level : -1;
+}
+
 static void menu_draw(void)
 {
 	int w = 30 < cols ? 30 : cols;
@@ -361,7 +407,19 @@ static void menu_draw(void)
 	uint32_t cp[34 * 12];
 	uint8_t  at[34 * 12];
 	char     line[64];
-	menu_line(cp, at, w, 0, "inkterm " INKTERM_VERSION, INK_ATTR_INVERSE | INK_ATTR_BOLD);
+	/* title line: name on the left, battery and time on the right */
+	char      status[32] = "";
+	int       charging, batt = battery_level(&charging);
+	time_t    now        = time(NULL);
+	struct tm tm;
+	localtime_r(&now, &tm);
+	if (batt >= 0)
+		snprintf(status, sizeof(status), "%d%%%s  %02d:%02d", batt, charging ? "+" : "", tm.tm_hour, tm.tm_min);
+	else
+		snprintf(status, sizeof(status), "%02d:%02d", tm.tm_hour, tm.tm_min);
+	snprintf(line, sizeof(line), "%-*s%s", w - 2 - (int) strlen(status) > 0 ? w - 2 - (int) strlen(status) : 0,
+		 "inkterm " INKTERM_VERSION, status);
+	menu_line(cp, at, w, 0, line, INK_ATTR_INVERSE | INK_ATTR_BOLD);
 	menu_line(cp, at, w, 1, "", INK_ATTR_INVERSE);
 	for (int i = 0; i < MENU_N && i + 2 < h - 1; i++) {
 		snprintf(line, sizeof(line), "%d  %s", i + 1, menu_items[i]);

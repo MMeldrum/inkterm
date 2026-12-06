@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 - 2026-12-06
+- The menu's title line shows the battery level (`+` while charging) and the time, since the Kindle's
+  status bar is hidden while inkterm runs. Battery comes from the kernel's power_supply, or from
+  powerd's `battLevel` if that isn't available.
+
 ## 0.7.1 - 2026-12-06
 New
 - Touch: a **two-finger tap** anywhere opens or closes the menu; while it's open, tap an item to choose
