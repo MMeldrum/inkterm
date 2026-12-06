@@ -1,0 +1,419 @@
+#define _GNU_SOURCE
+#include "inkdisplay.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "fbink.h"
+
+typedef struct {
+	uint32_t cp;
+	uint8_t  attr;
+} cell;
+
+typedef struct {
+	int  l, t, r, b; /* pixels, r/b exclusive */
+	bool valid;
+} box;
+
+#define CELL_UNKNOWN 0xFFFFFFFFu /* "shown" value that never matches, forces a redraw */
+
+static struct {
+	int         fd;
+	FBInkConfig cfg; /* drawing config: no_refresh = true */
+	ink_options opt;
+	int         rows, cols;
+
+	/* shared with the main thread, protected by mu */
+	pthread_mutex_t mu;
+	pthread_cond_t  cv;
+	cell           *want;      /* what the terminal wants on screen */
+	uint8_t        *dirty_row; /* rows changed since the display thread last looked */
+	bool            dirty_any, want_clear, quit;
+	struct timespec first_change; /* when the oldest not-yet-displayed change happened */
+	ink_stats       stats;
+
+	/* display thread only */
+	pthread_t thr;
+	cell     *shown; /* what is currently drawn in the framebuffer */
+	cell     *snap;  /* private copy of the rows being drawn */
+	uint8_t  *snap_rows;
+} S;
+
+/* ---------- small helpers ---------- */
+
+static void now_mono(struct timespec *ts) { clock_gettime(CLOCK_MONOTONIC, ts); }
+
+static double ms_between(const struct timespec *a, const struct timespec *b)
+{
+	return (double) (b->tv_sec - a->tv_sec) * 1000.0 + (double) (b->tv_nsec - a->tv_nsec) / 1e6;
+}
+
+static void add_ms(struct timespec *ts, int ms)
+{
+	ts->tv_sec += ms / 1000;
+	ts->tv_nsec += (long) (ms % 1000) * 1000000L;
+	if (ts->tv_nsec >= 1000000000L) {
+		ts->tv_sec++;
+		ts->tv_nsec -= 1000000000L;
+	}
+}
+
+static void box_add(box *b, int l, int t, int w, int h)
+{
+	if (w <= 0 || h <= 0)
+		return;
+	if (!b->valid) {
+		*b = (box){ l, t, l + w, t + h, true };
+		return;
+	}
+	if (l < b->l) b->l = l;
+	if (t < b->t) b->t = t;
+	if (l + w > b->r) b->r = l + w;
+	if (t + h > b->b) b->b = t + h;
+}
+
+static size_t utf8_put(char *out, uint32_t cp)
+{
+	if (cp < 0x80) { out[0] = (char) cp; return 1; }
+	if (cp < 0x800) {
+		out[0] = (char) (0xC0 | (cp >> 6));
+		out[1] = (char) (0x80 | (cp & 0x3F));
+		return 2;
+	}
+	if (cp < 0x10000) {
+		out[0] = (char) (0xE0 | (cp >> 12));
+		out[1] = (char) (0x80 | ((cp >> 6) & 0x3F));
+		out[2] = (char) (0x80 | (cp & 0x3F));
+		return 3;
+	}
+	out[0] = (char) (0xF0 | (cp >> 18));
+	out[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
+	out[2] = (char) (0x80 | ((cp >> 6) & 0x3F));
+	out[3] = (char) (0x80 | (cp & 0x3F));
+	return 4;
+}
+
+/* ---------- drawing (display thread) ---------- */
+
+/* Draw one run of same-attribute cells into the framebuffer (no refresh). */
+static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box *dirty)
+{
+	char   buf[4 * 512 + 1];
+	size_t n = 0;
+	for (int c = c0; c < c1 && n + 4 < sizeof(buf); c++) {
+		uint32_t cp = src[c].cp;
+		n += utf8_put(buf + n, (cp == 0 || cp < 0x20) ? ' ' : cp);
+	}
+	buf[n] = '\0';
+
+	FBInkConfig c = S.cfg;
+	c.row         = (short int) row;
+	c.col         = (short int) c0;
+	c.is_inverted = (attr & INK_ATTR_INVERSE) != 0;
+	if (fbink_print(S.fd, buf, &c) < 0)
+		return;
+
+	FBInkRect r = fbink_get_last_rect(false);
+	box_add(dirty, r.left, r.top, r.width, r.height);
+}
+
+/* Draw every cell in snap_rows that differs from what's shown. Returns the changed pixel box. */
+static box draw_changes(void)
+{
+	box dirty = { 0 };
+	for (int row = 0; row < S.rows; row++) {
+		if (!S.snap_rows[row])
+			continue;
+		const cell *want  = S.snap + (size_t) row * S.cols;
+		cell       *shown = S.shown + (size_t) row * S.cols;
+		int         c     = 0;
+		while (c < S.cols) {
+			if (want[c].cp == shown[c].cp && want[c].attr == shown[c].attr) {
+				c++;
+				continue;
+			}
+			/* extend the run while cells keep changing and share an attribute */
+			int     start = c;
+			uint8_t attr  = want[c].attr;
+			while (c < S.cols && want[c].attr == attr &&
+			       (want[c].cp != shown[c].cp || want[c].attr != shown[c].attr))
+				c++;
+			draw_run(row, start, c, attr, want, &dirty);
+			memcpy(shown + start, want + start, sizeof(cell) * (size_t) (c - start));
+		}
+	}
+	return dirty;
+}
+
+static void refresh(const box *b, WFM_MODE_INDEX_T wfm, bool flash)
+{
+	FBInkConfig c  = S.cfg;
+	c.no_refresh   = false;
+	c.wfm_mode     = wfm;
+	c.is_flashing  = flash;
+	if (b)
+		fbink_refresh(S.fd, (uint32_t) b->t, (uint32_t) b->l, (uint32_t) (b->r - b->l),
+			      (uint32_t) (b->b - b->t), &c);
+	else
+		fbink_refresh(S.fd, 0, 0, 0, 0, &c); /* 0x0 = full screen */
+	fbink_wait_for_complete(S.fd, LAST_MARKER);
+}
+
+static void *display_main(void *arg)
+{
+	(void) arg;
+	box             ghost        = { 0 }; /* area touched by A2 since the last cleanup */
+	bool            has_deadline = false;
+	struct timespec deadline;
+	unsigned long   cleanups_since_flash = 0;
+
+	for (;;) {
+		pthread_mutex_lock(&S.mu);
+		bool timed_out = false;
+		while (!S.quit && !S.dirty_any && !S.want_clear) {
+			if (!has_deadline) {
+				pthread_cond_wait(&S.cv, &S.mu);
+			} else if (pthread_cond_timedwait(&S.cv, &S.mu, &deadline) == ETIMEDOUT) {
+				timed_out = true;
+				break;
+			}
+		}
+		if (S.quit) {
+			pthread_mutex_unlock(&S.mu);
+			break;
+		}
+		bool            clear = S.want_clear;
+		bool            work  = S.dirty_any || clear;
+		struct timespec since = S.first_change;
+		if (work) {
+			if (clear)
+				memset(S.dirty_row, 1, (size_t) S.rows);
+			for (int row = 0; row < S.rows; row++) {
+				S.snap_rows[row] = S.dirty_row[row];
+				if (S.dirty_row[row])
+					memcpy(S.snap + (size_t) row * S.cols, S.want + (size_t) row * S.cols,
+					       sizeof(cell) * (size_t) S.cols);
+			}
+			memset(S.dirty_row, 0, (size_t) S.rows);
+			S.dirty_any  = false;
+			S.want_clear = false;
+		}
+		pthread_mutex_unlock(&S.mu);
+
+		if (clear) {
+			/* force every cell to be redrawn, then one full flashing refresh */
+			for (size_t i = 0; i < (size_t) S.rows * S.cols; i++)
+				S.shown[i].cp = CELL_UNKNOWN;
+			draw_changes();
+			refresh(NULL, WFM_GC16, true);
+			ghost                = (box){ 0 };
+			has_deadline         = false;
+			cleanups_since_flash = 0;
+			pthread_mutex_lock(&S.mu);
+			S.stats.flashes++;
+			pthread_mutex_unlock(&S.mu);
+			continue;
+		}
+
+		if (work) {
+			box b = draw_changes();
+			if (b.valid) {
+				refresh(&b, WFM_A2, false);
+				struct timespec done;
+				now_mono(&done);
+				double lat = ms_between(&since, &done);
+				pthread_mutex_lock(&S.mu);
+				S.stats.updates++;
+				S.stats.avg_ms += (lat - S.stats.avg_ms) / (double) S.stats.updates;
+				if (lat > S.stats.max_ms)
+					S.stats.max_ms = lat;
+				pthread_mutex_unlock(&S.mu);
+
+				box_add(&ghost, b.l, b.t, b.r - b.l, b.b - b.t);
+				now_mono(&deadline);
+				add_ms(&deadline, S.opt.idle_cleanup_ms);
+				has_deadline = true;
+			}
+			continue;
+		}
+
+		if (timed_out && ghost.valid) {
+			cleanups_since_flash++;
+			bool full = S.opt.full_flash_every > 0 &&
+				    cleanups_since_flash >= (unsigned long) S.opt.full_flash_every;
+			if (full) {
+				refresh(NULL, WFM_GC16, true);
+				cleanups_since_flash = 0;
+			} else {
+				refresh(&ghost, WFM_GL16, false);
+			}
+			pthread_mutex_lock(&S.mu);
+			if (full)
+				S.stats.flashes++;
+			else
+				S.stats.cleanups++;
+			pthread_mutex_unlock(&S.mu);
+			ghost = (box){ 0 };
+		}
+		has_deadline = false;
+	}
+	return NULL;
+}
+
+/* ---------- public API (main thread) ---------- */
+
+int ink_open(const ink_options *opt)
+{
+	memset(&S, 0, sizeof(S));
+	S.opt = opt ? *opt : (ink_options){ 0 };
+	if (S.opt.idle_cleanup_ms <= 0)
+		S.opt.idle_cleanup_ms = 1500;
+	if (!opt)
+		S.opt.full_flash_every = 20;
+
+	S.fd = fbink_open();
+	if (S.fd < 0)
+		return -1;
+
+	S.cfg.is_quiet   = true;
+	S.cfg.no_refresh = true; /* we refresh ourselves, once per batch */
+	S.cfg.fontname   = S.opt.font;
+	S.cfg.fontmult   = S.opt.fontmult;
+	if (fbink_init(S.fd, &S.cfg) < 0) {
+		fbink_close(S.fd);
+		return -1;
+	}
+
+	FBInkState st = { 0 };
+	fbink_get_state(&S.cfg, &st);
+	S.rows = st.max_rows;
+	S.cols = st.max_cols;
+	if (S.rows <= 0 || S.cols <= 0) {
+		fbink_close(S.fd);
+		return -1;
+	}
+
+	size_t n    = (size_t) S.rows * S.cols;
+	S.want      = calloc(n, sizeof(cell));
+	S.shown     = calloc(n, sizeof(cell));
+	S.snap      = calloc(n, sizeof(cell));
+	S.dirty_row = calloc((size_t) S.rows, 1);
+	S.snap_rows = calloc((size_t) S.rows, 1);
+	if (!S.want || !S.shown || !S.snap || !S.dirty_row || !S.snap_rows) {
+		ink_close();
+		return -1;
+	}
+	for (size_t i = 0; i < n; i++)
+		S.shown[i].cp = CELL_UNKNOWN;
+
+	pthread_mutex_init(&S.mu, NULL);
+	pthread_condattr_t ca;
+	pthread_condattr_init(&ca);
+	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC); /* deadlines use CLOCK_MONOTONIC */
+	pthread_cond_init(&S.cv, &ca);
+	pthread_condattr_destroy(&ca);
+
+	if (pthread_create(&S.thr, NULL, display_main, NULL) != 0) {
+		ink_close();
+		return -1;
+	}
+	return 0;
+}
+
+void ink_size(int *rows, int *cols)
+{
+	if (rows) *rows = S.rows;
+	if (cols) *cols = S.cols;
+}
+
+void ink_put(int row, int col, uint32_t cp, uint8_t attr)
+{
+	if (row < 0 || col < 0 || row >= S.rows || col >= S.cols)
+		return;
+	if (cp < 0x20)
+		cp = ' ';
+	pthread_mutex_lock(&S.mu);
+	cell *c = S.want + (size_t) row * S.cols + col;
+	if (c->cp != cp || c->attr != attr) {
+		c->cp   = cp;
+		c->attr = attr;
+		S.dirty_row[row] = 1;
+		if (!S.dirty_any) {
+			S.dirty_any = true;
+			now_mono(&S.first_change);
+		}
+	}
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_get(int row, int col, uint32_t *cp, uint8_t *attr)
+{
+	if (row < 0 || col < 0 || row >= S.rows || col >= S.cols)
+		return;
+	pthread_mutex_lock(&S.mu);
+	cell c = S.want[(size_t) row * S.cols + col];
+	pthread_mutex_unlock(&S.mu);
+	if (cp) *cp = c.cp;
+	if (attr) *attr = c.attr;
+}
+
+void ink_clear(void)
+{
+	pthread_mutex_lock(&S.mu);
+	for (size_t i = 0; i < (size_t) S.rows * S.cols; i++)
+		S.want[i] = (cell){ ' ', 0 };
+	S.want_clear = true;
+	now_mono(&S.first_change);
+	pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_full_refresh(void)
+{
+	pthread_mutex_lock(&S.mu);
+	S.want_clear = true; /* same path as ink_clear, minus the blanking */
+	now_mono(&S.first_change);
+	pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_flush(void)
+{
+	pthread_mutex_lock(&S.mu);
+	if (S.dirty_any)
+		pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_get_stats(ink_stats *out)
+{
+	pthread_mutex_lock(&S.mu);
+	*out = S.stats;
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_close(void)
+{
+	if (S.thr) {
+		pthread_mutex_lock(&S.mu);
+		S.quit = true;
+		pthread_cond_signal(&S.cv);
+		pthread_mutex_unlock(&S.mu);
+		pthread_join(S.thr, NULL);
+		S.thr = 0;
+	}
+	if (S.fd > 0)
+		fbink_close(S.fd);
+	free(S.want);
+	free(S.shown);
+	free(S.snap);
+	free(S.dirty_row);
+	free(S.snap_rows);
+	S.want = S.shown = S.snap = NULL;
+	S.dirty_row = S.snap_rows = NULL;
+	S.fd = -1;
+}

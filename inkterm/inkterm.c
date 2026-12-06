@@ -1,0 +1,471 @@
+/*
+ * inkterm - a low-latency terminal for jailbroken Kindles.
+ *
+ *   libvterm  interprets the program's output (VT100/xterm escape codes) into a cell grid
+ *   inkdisplay  pushes changed cells to the e-ink panel (A2 while typing, GL16 cleanup when idle)
+ *
+ * Usage (as root on the Kindle):
+ *   inkterm [options] [-- command args...]      default command: /bin/sh
+ *
+ *   -k auto|/dev/input/eventN   read a keyboard directly (e.g. Bluetooth). "auto" finds one
+ *                               and keeps looking if it disconnects. Keys are grabbed so the
+ *                               Kindle UI doesn't also receive them.
+ *   -s N                        FBInk font scaling (bigger N = bigger text, fewer cells)
+ *   -f N                        FBInk font index
+ *   -t TERM                     TERM for the child (default xterm-256color)
+ *   -c MS                       idle time before GL16 cleanup (default 1500)
+ *   -p                          pause the Kindle framework (cvm) while running
+ *
+ * Keys from the controlling terminal (e.g. the SSH session you started it from) are also
+ * passed through, which is handy for testing. With -k, F12 does a full flashing refresh.
+ *
+ * Examples:
+ *   inkterm -k auto -s 2
+ *   inkterm -k auto -- mosh you@laptop
+ *   inkterm -k auto -- ssh you@laptop        (dropbear's client may be called dbclient)
+ */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <poll.h>
+#include <pty.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+#include <vterm.h>
+
+#include "inkdisplay.h"
+
+/* ---------- state ---------- */
+
+static VTerm       *vt;
+static VTermScreen *vts;
+static int          rows, cols;
+static VTermPos     cursor;
+static int          cursor_visible = 1;
+static int          pty_fd         = -1;
+static volatile sig_atomic_t stop_flag;
+
+static struct termios saved_tio;
+static int            stdin_is_tty, tty_raw;
+
+/* ---------- rendering: libvterm cell -> inkdisplay cell ---------- */
+
+static int is_dark(const VTermColor *c_in)
+{
+	VTermColor c = *c_in;
+	vterm_screen_convert_color_to_rgb(vts, &c);
+	/* perceived luminance, 0-255 */
+	int lum = (299 * c.rgb.red + 587 * c.rgb.green + 114 * c.rgb.blue) / 1000;
+	return lum < 128;
+}
+
+static void render_cell(int row, int col)
+{
+	VTermScreenCell cell;
+	VTermPos        pos = { .row = row, .col = col };
+	if (!vterm_screen_get_cell(vts, pos, &cell))
+		return;
+
+	uint32_t cp = cell.chars[0];
+	if (cp == 0 || cp == (uint32_t) -1)
+		cp = ' ';
+
+	/* The panel is black on white. Reverse video, or a dark background colour
+	 * (status bars, selections), is shown as inverted cells. */
+	int inverse = cell.attrs.reverse ? 1 : 0;
+	if (!VTERM_COLOR_IS_DEFAULT_BG(&cell.bg) && is_dark(&cell.bg))
+		inverse ^= 1;
+	if (cursor_visible && row == cursor.row && col == cursor.col)
+		inverse ^= 1;
+
+	ink_put(row, col, cp, inverse ? INK_ATTR_INVERSE : 0);
+}
+
+static int cb_damage(VTermRect rect, void *user)
+{
+	(void) user;
+	for (int r = rect.start_row; r < rect.end_row; r++)
+		for (int c = rect.start_col; c < rect.end_col; c++)
+			render_cell(r, c);
+	return 1;
+}
+
+static int cb_movecursor(VTermPos pos, VTermPos oldpos, int visible, void *user)
+{
+	(void) user;
+	cursor         = pos;
+	cursor_visible = visible;
+	render_cell(oldpos.row, oldpos.col);
+	render_cell(pos.row, pos.col);
+	return 1;
+}
+
+static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
+{
+	(void) user;
+	if (prop == VTERM_PROP_CURSORVISIBLE) {
+		cursor_visible = val->boolean;
+		render_cell(cursor.row, cursor.col);
+	}
+	return 1;
+}
+
+static VTermScreenCallbacks screen_cbs = {
+	.damage      = cb_damage,
+	.movecursor  = cb_movecursor,
+	.settermprop = cb_settermprop,
+};
+
+/* Bytes libvterm generates (key presses, terminal replies) go to the child. */
+static void cb_output(const char *s, size_t len, void *user)
+{
+	(void) user;
+	while (len > 0) {
+		ssize_t n = write(pty_fd, s, len);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return;
+		}
+		s += n;
+		len -= (size_t) n;
+	}
+}
+
+/* ---------- evdev keyboard (Bluetooth etc.) ---------- */
+
+static int  kbd_fd = -1;
+static char kbd_path_opt[256];
+static int  mod_shift, mod_ctrl, mod_alt, caps_lock;
+
+/* US layout */
+static const char key_plain[KEY_MAX + 1] = {
+	[KEY_1] = '1', [KEY_2] = '2', [KEY_3] = '3', [KEY_4] = '4', [KEY_5] = '5',
+	[KEY_6] = '6', [KEY_7] = '7', [KEY_8] = '8', [KEY_9] = '9', [KEY_0] = '0',
+	[KEY_MINUS] = '-', [KEY_EQUAL] = '=', [KEY_Q] = 'q', [KEY_W] = 'w', [KEY_E] = 'e',
+	[KEY_R] = 'r', [KEY_T] = 't', [KEY_Y] = 'y', [KEY_U] = 'u', [KEY_I] = 'i',
+	[KEY_O] = 'o', [KEY_P] = 'p', [KEY_LEFTBRACE] = '[', [KEY_RIGHTBRACE] = ']',
+	[KEY_A] = 'a', [KEY_S] = 's', [KEY_D] = 'd', [KEY_F] = 'f', [KEY_G] = 'g',
+	[KEY_H] = 'h', [KEY_J] = 'j', [KEY_K] = 'k', [KEY_L] = 'l', [KEY_SEMICOLON] = ';',
+	[KEY_APOSTROPHE] = '\'', [KEY_GRAVE] = '`', [KEY_BACKSLASH] = '\\', [KEY_Z] = 'z',
+	[KEY_X] = 'x', [KEY_C] = 'c', [KEY_V] = 'v', [KEY_B] = 'b', [KEY_N] = 'n',
+	[KEY_M] = 'm', [KEY_COMMA] = ',', [KEY_DOT] = '.', [KEY_SLASH] = '/',
+	[KEY_SPACE] = ' ', [KEY_102ND] = '\\',
+};
+static const char key_shifted[KEY_MAX + 1] = {
+	[KEY_1] = '!', [KEY_2] = '@', [KEY_3] = '#', [KEY_4] = '$', [KEY_5] = '%',
+	[KEY_6] = '^', [KEY_7] = '&', [KEY_8] = '*', [KEY_9] = '(', [KEY_0] = ')',
+	[KEY_MINUS] = '_', [KEY_EQUAL] = '+', [KEY_LEFTBRACE] = '{', [KEY_RIGHTBRACE] = '}',
+	[KEY_SEMICOLON] = ':', [KEY_APOSTROPHE] = '"', [KEY_GRAVE] = '~',
+	[KEY_BACKSLASH] = '|', [KEY_COMMA] = '<', [KEY_DOT] = '>', [KEY_SLASH] = '?',
+	[KEY_SPACE] = ' ', [KEY_102ND] = '|',
+};
+
+static int test_bit(const unsigned long *bits, int bit)
+{
+	return (bits[bit / (8 * sizeof(long))] >> (bit % (8 * sizeof(long)))) & 1;
+}
+
+/* A device counts as a keyboard if it has letter keys and a space bar. */
+static int looks_like_keyboard(int fd)
+{
+	unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(long)) + 1];
+	memset(keys, 0, sizeof(keys));
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0)
+		return 0;
+	return test_bit(keys, KEY_A) && test_bit(keys, KEY_Z) && test_bit(keys, KEY_SPACE);
+}
+
+static int open_keyboard(void)
+{
+	char path[300];
+	if (strcmp(kbd_path_opt, "auto") != 0) {
+		int fd = open(kbd_path_opt, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd >= 0)
+			ioctl(fd, EVIOCGRAB, 1);
+		return fd;
+	}
+	DIR *d = opendir("/dev/input");
+	if (!d)
+		return -1;
+	struct dirent *e;
+	int            found = -1;
+	while ((e = readdir(d)) && found < 0) {
+		if (strncmp(e->d_name, "event", 5) != 0)
+			continue;
+		snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
+		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		if (looks_like_keyboard(fd)) {
+			ioctl(fd, EVIOCGRAB, 1);
+			found = fd;
+			fprintf(stderr, "inkterm: keyboard %s\n", path);
+		} else {
+			close(fd);
+		}
+	}
+	closedir(d);
+	return found;
+}
+
+static void close_keyboard(void)
+{
+	if (kbd_fd >= 0) {
+		ioctl(kbd_fd, EVIOCGRAB, 0);
+		close(kbd_fd);
+		kbd_fd = -1;
+	}
+	mod_shift = mod_ctrl = mod_alt = 0;
+}
+
+static void handle_key(int code, int value)
+{
+	int down = value != 0; /* 1 = press, 2 = auto-repeat, 0 = release */
+	switch (code) {
+	case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: mod_shift = down; return;
+	case KEY_LEFTCTRL:  case KEY_RIGHTCTRL:  mod_ctrl  = down; return;
+	case KEY_LEFTALT:   case KEY_RIGHTALT:   mod_alt   = down; return;
+	case KEY_CAPSLOCK: if (value == 1) caps_lock = !caps_lock; return;
+	}
+	if (!down)
+		return;
+
+	VTermModifier mod = VTERM_MOD_NONE;
+	if (mod_shift) mod |= VTERM_MOD_SHIFT;
+	if (mod_ctrl)  mod |= VTERM_MOD_CTRL;
+	if (mod_alt)   mod |= VTERM_MOD_ALT;
+
+	VTermKey k = VTERM_KEY_NONE;
+	switch (code) {
+	case KEY_ENTER: case KEY_KPENTER: k = VTERM_KEY_ENTER; break;
+	case KEY_TAB:       k = VTERM_KEY_TAB; break;
+	case KEY_BACKSPACE: k = VTERM_KEY_BACKSPACE; break;
+	case KEY_ESC:       k = VTERM_KEY_ESCAPE; break;
+	case KEY_UP:        k = VTERM_KEY_UP; break;
+	case KEY_DOWN:      k = VTERM_KEY_DOWN; break;
+	case KEY_LEFT:      k = VTERM_KEY_LEFT; break;
+	case KEY_RIGHT:     k = VTERM_KEY_RIGHT; break;
+	case KEY_INSERT:    k = VTERM_KEY_INS; break;
+	case KEY_DELETE:    k = VTERM_KEY_DEL; break;
+	case KEY_HOME:      k = VTERM_KEY_HOME; break;
+	case KEY_END:       k = VTERM_KEY_END; break;
+	case KEY_PAGEUP:    k = VTERM_KEY_PAGEUP; break;
+	case KEY_PAGEDOWN:  k = VTERM_KEY_PAGEDOWN; break;
+	case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4: case KEY_F5:
+	case KEY_F6: case KEY_F7: case KEY_F8: case KEY_F9: case KEY_F10:
+		k = VTERM_KEY_FUNCTION(code - KEY_F1 + 1); break;
+	case KEY_F11: k = VTERM_KEY_FUNCTION(11); break;
+	case KEY_F12:
+		ink_full_refresh(); /* reserved: manual de-ghost */
+		return;
+	}
+	if (k != VTERM_KEY_NONE) {
+		vterm_keyboard_key(vt, k, mod);
+		return;
+	}
+
+	if (code < 0 || code > KEY_MAX || !key_plain[code])
+		return;
+	char ch = key_plain[code];
+	int  is_letter = ch >= 'a' && ch <= 'z';
+	int  shifted   = mod_shift ^ (is_letter && caps_lock);
+	if (shifted)
+		ch = is_letter ? (char) (ch - 'a' + 'A') : key_shifted[code];
+	/* The shift is already applied to the character, so don't send it as a modifier too. */
+	vterm_keyboard_unichar(vt, (uint32_t) (unsigned char) ch, mod & ~VTERM_MOD_SHIFT);
+}
+
+static void read_keyboard(void)
+{
+	struct input_event ev[64];
+	for (;;) {
+		ssize_t n = read(kbd_fd, ev, sizeof(ev));
+		if (n < 0) {
+			if (errno == EAGAIN || errno == EINTR)
+				return;
+			fprintf(stderr, "inkterm: keyboard disconnected\n");
+			close_keyboard();
+			return;
+		}
+		for (size_t i = 0; i < (size_t) n / sizeof(ev[0]); i++)
+			if (ev[i].type == EV_KEY)
+				handle_key(ev[i].code, ev[i].value);
+		if ((size_t) n < sizeof(ev))
+			return;
+	}
+}
+
+/* ---------- optional: pause the Kindle framework ---------- */
+
+static int framework_paused;
+static void pause_framework(void)
+{
+	if (system("pidof cvm >/dev/null 2>&1") == 0 && system("killall -STOP cvm") == 0)
+		framework_paused = 1;
+	else
+		fprintf(stderr, "inkterm: no 'cvm' process found, not pausing the framework\n");
+}
+static void resume_framework(void)
+{
+	if (framework_paused && system("killall -CONT cvm") == 0)
+		framework_paused = 0;
+}
+
+/* ---------- main ---------- */
+
+static void on_signal(int sig)
+{
+	(void) sig;
+	stop_flag = 1;
+}
+
+static void usage(void)
+{
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-f font] [-t TERM] [-c idle_ms] [-p] "
+			"[-- command args...]\n");
+}
+
+int main(int argc, char **argv)
+{
+	ink_options opt     = { .idle_cleanup_ms = 1500, .full_flash_every = 20 };
+	const char *term    = "xterm-256color";
+	int         pause_fw = 0;
+	int         c;
+	while ((c = getopt(argc, argv, "k:s:f:t:c:ph")) != -1) {
+		switch (c) {
+		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
+		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
+		case 'f': opt.font = (uint8_t) atoi(optarg); break;
+		case 't': term = optarg; break;
+		case 'c': opt.idle_cleanup_ms = atoi(optarg); break;
+		case 'p': pause_fw = 1; break;
+		default: usage(); return 2;
+		}
+	}
+	char *default_cmd[] = { "/bin/sh", NULL };
+	char **cmd = (optind < argc) ? argv + optind : default_cmd;
+
+	if (ink_open(&opt) != 0) {
+		fprintf(stderr, "inkterm: could not open the e-ink framebuffer (run as root on the Kindle)\n");
+		return 1;
+	}
+	ink_size(&rows, &cols);
+
+	struct winsize ws = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) cols };
+	pid_t          child = forkpty(&pty_fd, NULL, NULL, &ws);
+	if (child < 0) {
+		perror("inkterm: forkpty");
+		ink_close();
+		return 1;
+	}
+	if (child == 0) {
+		setenv("TERM", term, 1);
+		execvp(cmd[0], cmd);
+		perror("inkterm: exec");
+		_exit(127);
+	}
+
+	vt = vterm_new(rows, cols);
+	vterm_set_utf8(vt, 1);
+	vterm_output_set_callback(vt, cb_output, NULL);
+	vts = vterm_obtain_screen(vt);
+	vterm_screen_set_callbacks(vts, &screen_cbs, NULL);
+	vterm_screen_enable_altscreen(vts, 1);
+	vterm_screen_reset(vts, 1);
+
+	signal(SIGINT, on_signal);
+	signal(SIGTERM, on_signal);
+	signal(SIGHUP, on_signal);
+	signal(SIGPIPE, SIG_IGN);
+
+	stdin_is_tty = isatty(STDIN_FILENO);
+	if (stdin_is_tty) {
+		tcgetattr(STDIN_FILENO, &saved_tio);
+		struct termios t = saved_tio;
+		cfmakeraw(&t);
+		tcsetattr(STDIN_FILENO, TCSANOW, &t);
+		tty_raw = 1;
+	}
+	if (kbd_path_opt[0])
+		kbd_fd = open_keyboard();
+	if (pause_fw)
+		pause_framework();
+
+	ink_clear();
+	for (int r = 0; r < rows; r++)
+		for (int col = 0; col < cols; col++)
+			render_cell(r, col);
+	ink_flush();
+
+	char buf[8192];
+	while (!stop_flag) {
+		struct pollfd pfd[3];
+		int           n = 0, i_pty, i_stdin = -1, i_kbd = -1;
+		pfd[i_pty = n++] = (struct pollfd){ .fd = pty_fd, .events = POLLIN };
+		if (stdin_is_tty)
+			pfd[i_stdin = n++] = (struct pollfd){ .fd = STDIN_FILENO, .events = POLLIN };
+		if (kbd_fd >= 0)
+			pfd[i_kbd = n++] = (struct pollfd){ .fd = kbd_fd, .events = POLLIN };
+
+		/* with no keyboard attached, wake every 2 s to look for one */
+		int timeout = (kbd_path_opt[0] && kbd_fd < 0) ? 2000 : -1;
+		int pr      = poll(pfd, (nfds_t) n, timeout);
+		if (pr < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (pr == 0) {
+			kbd_fd = open_keyboard();
+			continue;
+		}
+
+		if (pfd[i_pty].revents & (POLLIN | POLLHUP | POLLERR)) {
+			ssize_t len = read(pty_fd, buf, sizeof(buf));
+			if (len <= 0) {
+				if (len < 0 && (errno == EINTR || errno == EAGAIN))
+					continue;
+				break; /* child exited */
+			}
+			vterm_input_write(vt, buf, (size_t) len);
+		}
+		if (i_stdin >= 0 && (pfd[i_stdin].revents & POLLIN)) {
+			/* pass-through from the controlling terminal (e.g. your SSH session) */
+			ssize_t len = read(STDIN_FILENO, buf, sizeof(buf));
+			if (len <= 0)
+				stdin_is_tty = 0;
+			else
+				cb_output(buf, (size_t) len, NULL);
+		}
+		if (i_kbd >= 0 && (pfd[i_kbd].revents & (POLLIN | POLLHUP | POLLERR)))
+			read_keyboard();
+
+		vterm_screen_flush_damage(vts);
+		ink_flush();
+	}
+
+	if (tty_raw)
+		tcsetattr(STDIN_FILENO, TCSANOW, &saved_tio);
+	close_keyboard();
+	resume_framework();
+	kill(child, SIGHUP);
+	waitpid(child, NULL, WNOHANG);
+
+	ink_stats s;
+	ink_get_stats(&s);
+	ink_close();
+	vterm_free(vt);
+	fprintf(stderr, "inkterm: %lu A2 updates, avg %.1f ms, max %.1f ms (change -> panel done)\n", s.updates,
+		s.avg_ms, s.max_ms);
+	return 0;
+}
