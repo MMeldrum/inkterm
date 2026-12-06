@@ -34,6 +34,7 @@ static struct {
 	bool          ot;
 	FBInkOTConfig otc;
 	int           cell_w, cell_h; /* pixels per character cell */
+	double        screen_area;    /* area of the character grid, pixels */
 	int           x0, y0;         /* pixel origin of the grid (leftover space split evenly) */
 
 	/* shared with the main thread, protected by mu */
@@ -222,6 +223,7 @@ static void *display_main(void *arg)
 	bool            has_deadline = false;
 	struct timespec deadline;
 	unsigned long   cleanups_since_flash = 0;
+	double          a2_area              = 0; /* pixels redrawn with A2 since the last full flash */
 
 	for (;;) {
 		pthread_mutex_lock(&S.mu);
@@ -268,6 +270,7 @@ static void *display_main(void *arg)
 			ghost                = (box){ 0 };
 			has_deadline         = false;
 			cleanups_since_flash = 0;
+			a2_area              = 0;
 			pthread_mutex_lock(&S.mu);
 			S.stats.flashes++;
 			pthread_mutex_unlock(&S.mu);
@@ -289,6 +292,7 @@ static void *display_main(void *arg)
 				pthread_mutex_unlock(&S.mu);
 
 				box_add(&ghost, b.l, b.t, b.r - b.l, b.b - b.t);
+				a2_area += (double) (b.r - b.l) * (double) (b.b - b.t);
 				now_mono(&deadline);
 				add_ms(&deadline, S.opt.idle_cleanup_ms);
 				has_deadline = true;
@@ -300,9 +304,14 @@ static void *display_main(void *arg)
 			cleanups_since_flash++;
 			bool full = S.opt.full_flash_every > 0 &&
 				    cleanups_since_flash >= (unsigned long) S.opt.full_flash_every;
+			/* lots of A2 (scrolling, full-screen redraws) leaves ghosting GL16 can't fully clear */
+			if (S.opt.flash_after_screens > 0 && S.screen_area > 0 &&
+			    a2_area >= (double) S.opt.flash_after_screens * S.screen_area)
+				full = true;
 			if (full) {
 				refresh(NULL, WFM_GC16, true);
 				cleanups_since_flash = 0;
+				a2_area              = 0;
 			} else {
 				refresh(&ghost, WFM_GL16, false);
 			}
@@ -341,6 +350,8 @@ int ink_open(const ink_options *opt)
 	S.opt = opt ? *opt : (ink_options){ 0 };
 	if (S.opt.idle_cleanup_ms <= 0)
 		S.opt.idle_cleanup_ms = 1500;
+	if (S.opt.flash_after_screens == 0)
+		S.opt.flash_after_screens = 2.0f;
 	if (!opt)
 		S.opt.full_flash_every = 20;
 
@@ -374,8 +385,9 @@ int ink_open(const ink_options *opt)
 		}
 		fbink_get_state(&S.cfg, &st); /* geometry changed */
 	}
-	S.rows = st.max_rows;
-	S.cols = st.max_cols;
+	S.rows        = st.max_rows;
+	S.cols        = st.max_cols;
+	S.screen_area = (double) st.font_w * S.cols * (double) st.font_h * S.rows; /* bitmap grid */
 
 	if (S.opt.ot_font) {
 		if (fbink_add_ot_font(S.opt.ot_font, FNT_REGULAR) < 0) {
@@ -404,6 +416,7 @@ int ink_open(const ink_options *opt)
 				S.cell_h = ch;
 				S.cols   = (int) st.view_width / cw;
 				S.rows   = (int) st.view_height / ch;
+				S.screen_area = (double) S.cols * cw * (double) S.rows * ch; /* OT grid */
 				S.x0     = ((int) st.view_width - S.cols * cw) / 2;
 				S.y0     = ((int) st.view_height - S.rows * ch) / 2;
 				if (S.otc.size_px)

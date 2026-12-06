@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3 - 2026-12-06
+- Less ghosting after scrolling. Scrolling redraws the whole terminal with A2, which ghosts more than
+  the non-flashing GL16 cleanup can remove. inkterm now keeps track of how much of the terminal has been
+  redrawn with A2 since the last full refresh; once that reaches 2 full screens, the next idle cleanup
+  is a full flashing GC16 refresh instead. Typing alone almost never reaches it.
+  `inkterm -g N` sets the threshold in screens (`-g 0` turns it off). F12 still flashes on demand.
+
 ## 0.4.2 - 2026-12-06
 - Corrected the default text size: kterm shows 65 x 26 in landscape (about 22 px per character),
   which is 48 columns across the short side, so the default is now `-C 48` (was 60, measured
