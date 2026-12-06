@@ -1,8 +1,8 @@
 #!/bin/sh
 # Give the screen back to the Kindle UI. Safe to run more than once: it only undoes
-# what session.sh recorded in /var/tmp/inkterm.
-D=/mnt/us/extensions/inkterm
-STATE=/var/tmp/inkterm
+# what session.sh recorded in $STATE.
+RUN=/var/tmp/inkterm-run
+STATE=$RUN/state
 [ -e "$STATE/active" ] || exit 0
 
 [ -e "$STATE/awesome" ] && killall -CONT awesome 2>/dev/null
@@ -14,9 +14,10 @@ STATE=/var/tmp/inkterm
 lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
 
 rm -rf "$STATE"
+echo "restore.sh: Kindle UI restored"
 
 # Belt and braces: once the home screen has had time to draw, do one full flashing refresh
 # so no terminal ghosting is left on the panel.
 sleep 2
-[ -x /tmp/inkterm ] && /tmp/inkterm -F
+[ -x "$RUN/inkterm" ] && "$RUN/inkterm" -F
 exit 0

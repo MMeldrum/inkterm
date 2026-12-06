@@ -1,16 +1,33 @@
 #!/bin/sh
 # One inkterm session: take the screen from the Kindle UI, run inkterm, give the screen back.
 # Approach follows KOReader's Kindle launcher (platform/kindle/koreader.sh) for FW >= 5.7.2.
+#
+# Note: on the Kindle /tmp and /var/tmp are the same place, so everything we keep at runtime
+# lives in one folder, $RUN: the inkterm binary copy, and the session markers in $RUN/state.
 D=/mnt/us/extensions/inkterm
-STATE=/var/tmp/inkterm
+RUN=/var/tmp/inkterm-run
+STATE=$RUN/state
 SIZE="${1:-2}"
 
+# 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
+[ -f /var/tmp/inkterm ] && rm -f /var/tmp/inkterm
+
 if [ -e "$STATE/active" ]; then
-	echo "session.sh: a session is already running"
+	echo "session.sh: a session is already running (if not, use KUAL > inkterm > Stop to reset)"
 	exit 1
 fi
-mkdir -p "$STATE"
-: >"$STATE/active"
+if ! mkdir -p "$STATE" || ! : >"$STATE/active"; then
+	echo "session.sh: could not create $STATE, not starting"
+	exit 1
+fi
+
+# inkterm reads the keyboard itself; copy it out of the USB area in case that doesn't allow executing.
+if ! cp "$D/bin/inkterm" "$RUN/inkterm" || ! chmod +x "$RUN/inkterm"; then
+	echo "session.sh: could not copy inkterm to $RUN, not starting"
+	rm -rf "$STATE"
+	exit 1
+fi
+echo "session.sh: $("$RUN/inkterm" -V)"
 
 # Let KUAL close and the home screen finish redrawing before we take over,
 # so nothing gets painted on top of the terminal afterwards.
@@ -32,10 +49,8 @@ if killall -STOP awesome 2>/dev/null; then
 	: >"$STATE/awesome"
 fi
 
-# inkterm reads the keyboard itself; copy it to /tmp in case the USB area doesn't allow executing.
-cp "$D/bin/inkterm" /tmp/inkterm && chmod +x /tmp/inkterm
 cd /mnt/us
-/tmp/inkterm -k auto -s "$SIZE"
-echo "inkterm exited with status $?"
+"$RUN/inkterm" -k auto -s "$SIZE"
+echo "session.sh: inkterm exited with status $?"
 
 /bin/sh "$D/bin/restore.sh"

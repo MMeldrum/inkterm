@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 - 2026-12-06
+Fixes
+- 0.2.0 didn't start on the Kindle. There `/tmp` and `/var/tmp` are the same folder, so the session
+  folder (`/var/tmp/inkterm`) collided with the binary copy (`/tmp/inkterm`), including the copy
+  0.1.0 left behind. Everything kept at runtime now lives in `/var/tmp/inkterm-run`
+  (binary copy + `state/` markers), and the old leftover file is removed.
+- `session.sh` stops with a clear message in the log if it can't set up, instead of the shell
+  exiting silently; it also logs the inkterm version.
+- KUAL → Stop clears a stale "session active" marker (e.g. after a crash or power loss).
+- Build: binaries are stripped before being copied into the extension folder (~15% smaller).
+
 ## 0.2.0 - 2026-12-06
 Fixes
 - Kindle home screen content (e.g. book titles) no longer shows through on start: the whole

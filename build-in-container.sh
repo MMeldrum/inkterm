@@ -28,7 +28,7 @@ make -C inkterm CROSS=$CROSS- \
 
 mkdir -p out
 cp inkterm/inkterm inkterm/typewriter out/
-cp out/inkterm out/typewriter kindle/extensions/inkterm/bin/ 2>/dev/null || true
 ${CROSS}-strip out/inkterm out/typewriter
+cp out/inkterm out/typewriter kindle/extensions/inkterm/bin/
 echo "== done"
 file out/*
