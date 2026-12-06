@@ -14,7 +14,7 @@
  *                               without it, FBInk's built-in bitmap font is used
  *   -P PT                       size of that font in points (default 8)
  *   -C N                        instead of -P: size the font so N columns fit across the screen's short
- *                               side (same physical size in portrait and landscape; kterm's is ~60)
+ *                               side (same physical size in portrait and landscape; kterm's default is 48)
  *   -s N                        bitmap font scaling (bigger N = bigger text, fewer cells)
  *   -r N                        rotate the screen while running, in quarter turns from the Kindle's
  *                               current orientation: 1 and 3 = the two landscape ways, 2 = upside down

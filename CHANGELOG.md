@@ -1,8 +1,12 @@
 # Changelog
 
+## 0.4.2 - 2026-12-06
+- Corrected the default text size: kterm shows 65 x 26 in landscape (about 22 px per character),
+  which is 48 columns across the short side, so the default is now `-C 48` (was 60, measured
+  from inkterm by mistake). KUAL "larger text" is 40 columns.
+
 ## 0.4.1 - 2026-12-06
-- Text size now matches kterm: kterm shows 60 x 44 in portrait with its default font
-  (KindleBlackbox, which the launcher already picks via fc-match). New `inkterm -C N` sizes the
+- Size the font by columns. New `inkterm -C N` sizes the
   font so N columns fit across the screen's short side, so text is the same physical size in
   portrait and landscape. The launcher defaults to 60; KUAL "larger text" is 50.
   `start.sh -w COLUMNS` or `-p POINTS` to choose.

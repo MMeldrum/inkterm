@@ -18,7 +18,7 @@ SIZE="${2:-2}"
 MODE="${3:-freeze}"
 PT="${4:-}"
 COLS="${5:-}"
-[ -z "$PT" ] && [ -z "$COLS" ] && COLS=60
+[ -z "$PT" ] && [ -z "$COLS" ] && COLS=48
 
 # 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
 [ -f /var/tmp/inkterm ] && rm -f /var/tmp/inkterm

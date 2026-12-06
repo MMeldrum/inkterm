@@ -4,7 +4,7 @@
 #   start.sh [-r ROTATION] [-w COLUMNS | -p POINTS] [-s SIZE] [-m freeze|stop|pause]
 #     ROTATION  quarter turns from the Kindle's normal orientation: 0 as is (portrait),
 #               1 landscape, 3 landscape the other way, 2 upside down (default 1)
-#     COLUMNS   font size given as columns across the short side of the screen (default 60, like kterm)
+#     COLUMNS   font size given as columns across the short side of the screen (default 48: same size as kterm, 65 columns in landscape)
 #     POINTS    font size in points instead
 #     SIZE      bitmap font scaling, only used if no TrueType font is found (default 2)
 #     MODE      freeze: pause the Kindle UI and its Java framework while inkterm runs (default;
@@ -15,14 +15,14 @@ D=/mnt/us/extensions/inkterm
 ROT=1
 SIZE=2
 PT=
-COLS=60
+COLS=48
 MODE=freeze
 while [ $# -gt 0 ]; do
 	case $1 in
 		-r) ROT="${2:-1}"; shift 2 ;;
 		-s) SIZE="${2:-2}"; shift 2 ;;
 		-p) PT="${2:-8}"; COLS=; shift 2 ;;
-		-w) COLS="${2:-60}"; PT=; shift 2 ;;
+		-w) COLS="${2:-48}"; PT=; shift 2 ;;
 		-m) MODE="${2:-freeze}"; shift 2 ;;
 		*) shift ;;
 	esac
