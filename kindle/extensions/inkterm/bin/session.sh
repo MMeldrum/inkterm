@@ -1,9 +1,12 @@
 #!/bin/sh
 # One inkterm session: take the screen from the Kindle UI, run inkterm, give the screen back.
 #   session.sh ROTATION SIZE MODE        (see start.sh)
-# Both modes follow KOReader's Kindle launcher (platform/kindle/koreader.sh):
-#   stop   'stop lab126_gui' (its --framework_stop option), 'start lab126_gui' afterwards
-#   pause  hide the status bar (pillow), stop the statusbar job, SIGSTOP the window manager
+# Modes, based on KOReader's Kindle launcher (platform/kindle/koreader.sh):
+#   freeze  pause + SIGSTOP the Java framework (cvm), so nothing can draw; resuming is instant.
+#           (KOReader only does the cvm part on older firmware; here it's used on all.)
+#   stop    'stop lab126_gui' (KOReader's --framework_stop); reliable, but restarting the UI
+#           on exit can take a minute or more
+#   pause   hide the status bar (pillow), stop the statusbar job, SIGSTOP the window manager
 #
 # On the Kindle /tmp and /var/tmp are the same folder, so everything we keep at runtime
 # lives in one folder, $RUN: the inkterm binary copy, and the session markers in $RUN/state.
@@ -12,7 +15,7 @@ RUN=/var/tmp/inkterm-run
 STATE=$RUN/state
 ROT="${1:-1}"
 SIZE="${2:-2}"
-MODE="${3:-stop}"
+MODE="${3:-freeze}"
 
 # 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
 [ -f /var/tmp/inkterm ] && rm -f /var/tmp/inkterm
@@ -46,13 +49,13 @@ if [ "$MODE" = stop ]; then
 		# give the teardown time to finish (KOReader waits 1.25 s)
 		sleep 2
 	else
-		echo "session.sh: couldn't stop the framework, pausing it instead"
-		MODE=pause
+		echo "session.sh: couldn't stop the framework, freezing it instead"
+		MODE=freeze
 	fi
 	trap - TERM HUP
 fi
 
-if [ "$MODE" = pause ]; then
+if [ "$MODE" = pause ] || [ "$MODE" = freeze ]; then
 	# Save the screen so it can be put back exactly on exit.
 	cat /dev/fb0 >"$STATE/fb.dump" 2>/dev/null
 	if lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>/dev/null; then
@@ -64,6 +67,15 @@ if [ "$MODE" = pause ]; then
 	fi
 	if killall -STOP awesome 2>/dev/null; then
 		: >"$STATE/awesome"
+	fi
+fi
+if [ "$MODE" = freeze ]; then
+	# the Java framework draws the home screen (e.g. covers loading later); freeze it too
+	if killall -STOP cvm 2>/dev/null; then
+		: >"$STATE/cvm"
+		echo "session.sh: Kindle framework (cvm) frozen"
+	else
+		echo "session.sh: no cvm process to freeze"
 	fi
 fi
 

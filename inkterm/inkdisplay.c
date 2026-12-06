@@ -297,14 +297,18 @@ int ink_open(const ink_options *opt)
 	FBInkState st = { 0 };
 	fbink_get_state(&S.cfg, &st);
 	S.orig_rota = st.current_rota;
-	if (S.opt.set_rotation && S.opt.rotation <= 3 && st.current_rota != S.opt.rotation) {
-		/* On Kindle the "native" rotation value is the canonical one (the conversion helpers are Kobo-only). */
-		int rc = fbink_set_fb_info(S.fd, S.opt.rotation, KEEP_CURRENT_BITDEPTH, KEEP_CURRENT_GRAYSCALE, &S.cfg);
-		if (rc < 0)
-			fprintf(stderr, "inkdisplay: could not rotate the screen to %u (error %d), staying at %u\n",
-				(unsigned) S.opt.rotation, rc, (unsigned) st.current_rota);
-		else
+	if (S.opt.set_rotation && (S.opt.rotation & 3) != 0) {
+		/* On Kindle the "native" rotation value is used as-is (FBInk's conversion helpers are Kobo-only). */
+		uint8_t target = (uint8_t) ((st.current_rota + S.opt.rotation) & 3);
+		int     rc = fbink_set_fb_info(S.fd, target, KEEP_CURRENT_BITDEPTH, KEEP_CURRENT_GRAYSCALE, &S.cfg);
+		if (rc < 0) {
+			fprintf(stderr, "inkdisplay: could not rotate the screen %u -> %u (error %d)\n",
+				(unsigned) st.current_rota, (unsigned) target, rc);
+		} else {
+			fprintf(stderr, "inkdisplay: screen rotation %u -> %u\n", (unsigned) st.current_rota,
+				(unsigned) target);
 			S.rotated = true;
+		}
 		fbink_get_state(&S.cfg, &st); /* geometry changed */
 	}
 	S.rows = st.max_rows;

@@ -31,7 +31,9 @@ typedef struct {
 	uint8_t font;             /* FBInk font index; 0 = FBInk's default bitmap font */
 	uint8_t fontmult;         /* FBInk font scaling; 0 = FBInk's default for the screen */
 	bool    set_rotation;     /* rotate the screen while open (restored by ink_close) */
-	uint8_t rotation;         /* linuxfb rotation: 0 = upright, 1 = clockwise, 2 = upside down, 3 = counter-clockwise */
+	uint8_t rotation;         /* quarter turns relative to the orientation at startup:
+	                           * 0 = unchanged, 1 = a quarter turn, 2 = half turn, 3 = a quarter turn the other way.
+	                           * (Relative, because the Kindle's "upright" isn't framebuffer rotation 0.) */
 } ink_options;
 
 typedef struct {

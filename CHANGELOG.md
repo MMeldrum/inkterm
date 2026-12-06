@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1 - 2026-12-06
+Fixes
+- Landscape came out as upside-down portrait: the Kindle's upright orientation isn't framebuffer
+  rotation 0. `-r` is now relative to the orientation at startup (1 and 3 = quarter turns either
+  way, 2 = half turn); the actual rotation values are logged.
+- Exiting was very slow with the framework fully stopped (it restarts the whole Kindle UI).
+  New default mode **freeze**: hide the status bar, pause the window manager *and* pause the Java
+  framework (`cvm`), so nothing can draw over the terminal, and resuming on exit is quick.
+  The full stop is still in KUAL as "Start (landscape, full UI stop: slow to exit)".
+- Full-stop mode: shows "Restarting the Kindle UI..." on screen while it comes back, waits for it,
+  retries the start once, and logs the result.
+
+New
+- `inkterm -M TEXT` shows a centred message and exits (used by the launcher).
+
 ## 0.3.0 - 2026-12-06
 New
 - Landscape: `inkterm -r 0-3` rotates the screen while running (0 portrait, 1 landscape,

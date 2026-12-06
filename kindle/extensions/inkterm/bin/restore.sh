@@ -6,13 +6,34 @@ STATE=$RUN/state
 [ -e "$STATE/active" ] || exit 0
 
 if [ -e "$STATE/framework" ]; then
-	# Restarting the framework redraws the whole UI (home screen) by itself.
 	rm -rf "$STATE"
-	cd / && start lab126_gui >/dev/null 2>&1
-	echo "restore.sh: Kindle framework restarted"
-	exit 0
+	# Restarting the framework is a full restart of the Kindle UI and can take a minute or more,
+	# with nothing on screen meanwhile; say so.
+	[ -x "$RUN/inkterm" ] && "$RUN/inkterm" -M "Restarting the Kindle UI... this can take a minute"
+	cd /
+	start lab126_gui >/dev/null 2>&1
+	echo "restore.sh: 'start lab126_gui' returned $?: $(status lab126_gui 2>&1)"
+	# Wait for it to be running; retry once if it isn't after a minute.
+	for attempt in 1 2; do
+		i=0
+		while [ $i -lt 60 ]; do
+			status lab126_gui 2>/dev/null | grep -q "start/running" && break
+			sleep 1
+			i=$((i + 1))
+		done
+		if status lab126_gui 2>/dev/null | grep -q "start/running"; then
+			echo "restore.sh: Kindle framework running after ${i}s (attempt $attempt)"
+			exit 0
+		fi
+		echo "restore.sh: framework not running after 60s: $(status lab126_gui 2>&1)"
+		[ $attempt = 1 ] && { start lab126_gui >/dev/null 2>&1; echo "restore.sh: retried start, returned $?"; }
+	done
+	echo "restore.sh: giving up; restart the Kindle (hold the power button) to get the UI back"
+	exit 1
 fi
 
+# resume the framework first: the lipc calls below need it responsive
+[ -e "$STATE/cvm" ] && killall -CONT cvm 2>/dev/null && sleep 1
 [ -e "$STATE/awesome" ] && killall -CONT awesome 2>/dev/null
 [ -e "$STATE/statusbar" ] && start statusbar >/dev/null 2>&1
 # Put the saved screen back so the panel isn't left showing the terminal.

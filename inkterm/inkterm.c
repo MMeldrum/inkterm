@@ -11,14 +11,16 @@
  *                               and keeps looking if it disconnects. Keys are grabbed so the
  *                               Kindle UI doesn't also receive them.
  *   -s N                        FBInk font scaling (bigger N = bigger text, fewer cells)
- *   -r N                        screen rotation while running: 0 portrait, 1 landscape, 2 portrait
- *                               upside down, 3 landscape the other way (restored on exit)
+ *   -r N                        rotate the screen while running, in quarter turns from the Kindle's
+ *                               current orientation: 1 and 3 = the two landscape ways, 2 = upside down
+ *                               (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
  *   -c MS                       idle time before GL16 cleanup (default 1500)
  *   -p                          pause the Kindle framework (cvm) while running (older firmware only;
  *                               the KUAL launcher handles the UI on current firmware)
  *   -F                          just do one full flashing refresh of whatever is on screen, then exit
+ *   -M TEXT                     clear the screen, show TEXT in the middle, then exit
  *   -V                          print the version and exit
  *
  * Keys from the controlling terminal (e.g. the SSH session you started it from) are also
@@ -359,9 +361,36 @@ static int flash_only(void)
 	return 0;
 }
 
+/* -M: clear the screen and show a centred message (used by the launcher while the Kindle UI restarts) */
+static int show_message(const char *text)
+{
+	int fd = fbink_open();
+	if (fd < 0)
+		return 1;
+	FBInkConfig c = { 0 };
+	c.is_quiet    = true;
+	if (fbink_init(fd, &c) < 0) {
+		fbink_close(fd);
+		return 1;
+	}
+	c.no_refresh = true;
+	fbink_cls(fd, &c, NULL, false);
+	c.is_centered = true;
+	c.is_halfway  = true;
+	c.fontmult    = 3;
+	fbink_print(fd, text, &c);
+	c.no_refresh  = false;
+	c.wfm_mode    = WFM_GC16;
+	c.is_flashing = true;
+	fbink_refresh(fd, 0, 0, 0, 0, &c);
+	fbink_wait_for_complete(fd, LAST_MARKER);
+	fbink_close(fd);
+	return 0;
+}
+
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -371,7 +400,7 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:s:r:f:t:c:pFVh")) != -1) {
+	while ((c = getopt(argc, argv, "k:s:r:f:t:c:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
@@ -388,6 +417,7 @@ int main(int argc, char **argv)
 		case 'c': opt.idle_cleanup_ms = atoi(optarg); break;
 		case 'p': pause_fw = 1; break;
 		case 'F': return flash_only();
+		case 'M': return show_message(optarg);
 		case 'V': printf("inkterm %s\n", INKTERM_VERSION); return 0;
 		default: usage(); return 2;
 		}
