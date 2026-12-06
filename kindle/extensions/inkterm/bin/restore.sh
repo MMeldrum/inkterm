@@ -5,6 +5,14 @@ RUN=/var/tmp/inkterm-run
 STATE=$RUN/state
 [ -e "$STATE/active" ] || exit 0
 
+if [ -e "$STATE/framework" ]; then
+	# Restarting the framework redraws the whole UI (home screen) by itself.
+	rm -rf "$STATE"
+	cd / && start lab126_gui >/dev/null 2>&1
+	echo "restore.sh: Kindle framework restarted"
+	exit 0
+fi
+
 [ -e "$STATE/awesome" ] && killall -CONT awesome 2>/dev/null
 [ -e "$STATE/statusbar" ] && start statusbar >/dev/null 2>&1
 # Put the saved screen back so the panel isn't left showing the terminal.
@@ -16,8 +24,7 @@ lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
 rm -rf "$STATE"
 echo "restore.sh: Kindle UI restored"
 
-# Belt and braces: once the home screen has had time to draw, do one full flashing refresh
-# so no terminal ghosting is left on the panel.
+# once the home screen has had time to draw, one full flashing refresh to clear terminal ghosting
 sleep 2
 [ -x "$RUN/inkterm" ] && "$RUN/inkterm" -F
 exit 0

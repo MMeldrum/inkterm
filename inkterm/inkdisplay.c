@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -26,6 +27,8 @@ static struct {
 	FBInkConfig cfg; /* drawing config: no_refresh = true */
 	ink_options opt;
 	int         rows, cols;
+	uint8_t     orig_rota; /* rotation before we changed it */
+	bool        rotated;
 
 	/* shared with the main thread, protected by mu */
 	pthread_mutex_t mu;
@@ -293,6 +296,17 @@ int ink_open(const ink_options *opt)
 
 	FBInkState st = { 0 };
 	fbink_get_state(&S.cfg, &st);
+	S.orig_rota = st.current_rota;
+	if (S.opt.set_rotation && S.opt.rotation <= 3 && st.current_rota != S.opt.rotation) {
+		/* On Kindle the "native" rotation value is the canonical one (the conversion helpers are Kobo-only). */
+		int rc = fbink_set_fb_info(S.fd, S.opt.rotation, KEEP_CURRENT_BITDEPTH, KEEP_CURRENT_GRAYSCALE, &S.cfg);
+		if (rc < 0)
+			fprintf(stderr, "inkdisplay: could not rotate the screen to %u (error %d), staying at %u\n",
+				(unsigned) S.opt.rotation, rc, (unsigned) st.current_rota);
+		else
+			S.rotated = true;
+		fbink_get_state(&S.cfg, &st); /* geometry changed */
+	}
 	S.rows = st.max_rows;
 	S.cols = st.max_cols;
 	if (S.rows <= 0 || S.cols <= 0) {
@@ -409,8 +423,16 @@ void ink_close(void)
 		pthread_join(S.thr, NULL);
 		S.thr = 0;
 	}
-	if (S.fd > 0)
+	if (S.fd > 0) {
+		if (S.rotated) {
+			int rc = fbink_set_fb_info(S.fd, S.orig_rota, KEEP_CURRENT_BITDEPTH, KEEP_CURRENT_GRAYSCALE, &S.cfg);
+			if (rc < 0)
+				fprintf(stderr, "inkdisplay: could not restore screen rotation %u (error %d)\n",
+					(unsigned) S.orig_rota, rc);
+			S.rotated = false;
+		}
 		fbink_close(S.fd);
+	}
 	free(S.want);
 	free(S.shown);
 	free(S.snap);

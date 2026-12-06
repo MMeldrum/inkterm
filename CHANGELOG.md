@@ -1,7 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-06
+New
+- Landscape: `inkterm -r 0-3` rotates the screen while running (0 portrait, 1 landscape,
+  2 portrait upside down, 3 landscape the other way) and restores the rotation on exit.
+  KUAL menu: Start (landscape), Start (landscape, other way up), Start (portrait),
+  Start (landscape, larger text).
 - `deploy.sh KINDLE_IP [PORT]`: build and copy the KUAL extension to the Kindle over Wi-Fi (SSH + tar).
+
+Fixes
+- Home screen artefacts reappearing after a clean start: the Kindle framework kept drawing in the
+  background. The launcher now stops the framework while inkterm runs (`stop lab126_gui`, as
+  KOReader's `--framework_stop` does) and restarts it on exit, which also redraws the home screen.
+  If stopping fails it falls back to the 0.2 pause method; that method is also available as
+  KUAL > Start (landscape, keep Kindle UI paused instead of stopped).
+- The session runs in its own process session (`setsid`) so it survives KUAL closing and the
+  framework stopping.
 
 ## 0.2.1 - 2026-12-06
 Fixes

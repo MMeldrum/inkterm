@@ -11,6 +11,8 @@
  *                               and keeps looking if it disconnects. Keys are grabbed so the
  *                               Kindle UI doesn't also receive them.
  *   -s N                        FBInk font scaling (bigger N = bigger text, fewer cells)
+ *   -r N                        screen rotation while running: 0 portrait, 1 landscape, 2 portrait
+ *                               upside down, 3 landscape the other way (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
  *   -c MS                       idle time before GL16 cleanup (default 1500)
@@ -359,7 +361,7 @@ static int flash_only(void)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -369,10 +371,18 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:s:f:t:c:pFVh")) != -1) {
+	while ((c = getopt(argc, argv, "k:s:r:f:t:c:pFVh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
+		case 'r':
+			if (optarg[0] < '0' || optarg[0] > '3' || optarg[1]) {
+				usage();
+				return 2;
+			}
+			opt.set_rotation = true;
+			opt.rotation     = (uint8_t) (optarg[0] - '0');
+			break;
 		case 'f': opt.font = (uint8_t) atoi(optarg); break;
 		case 't': term = optarg; break;
 		case 'c': opt.idle_cleanup_ms = atoi(optarg); break;
@@ -391,6 +401,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	ink_size(&rows, &cols);
+	fprintf(stderr, "inkterm: %d x %d cells\n", cols, rows);
 
 	struct winsize ws = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) cols };
 	pid_t          child = forkpty(&pty_fd, NULL, NULL, &ws);

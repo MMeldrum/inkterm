@@ -30,6 +30,8 @@ typedef struct {
 	int     full_flash_every; /* full GC16 flash every N cleanups; 0 = never (default 20) */
 	uint8_t font;             /* FBInk font index; 0 = FBInk's default bitmap font */
 	uint8_t fontmult;         /* FBInk font scaling; 0 = FBInk's default for the screen */
+	bool    set_rotation;     /* rotate the screen while open (restored by ink_close) */
+	uint8_t rotation;         /* linuxfb rotation: 0 = upright, 1 = clockwise, 2 = upside down, 3 = counter-clockwise */
 } ink_options;
 
 typedef struct {

@@ -28,12 +28,13 @@ Or by hand:
 Copy `kindle/extensions/inkterm` into the Kindle's `extensions/` folder (replace any older copy),
 then use KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
 
-While inkterm runs, the launcher hides the Kindle status bar and pauses the Kindle window manager;
-both are restored when you exit the shell or choose KUAL → inkterm → Stop. Log:
+While inkterm runs, the launcher stops the Kindle framework (so nothing else draws on the screen)
+and restarts it when you exit the shell or choose KUAL → inkterm → Stop. The KUAL menu has
+landscape and portrait entries, and a fallback that only pauses the Kindle UI instead of stopping it. Log:
 `extensions/inkterm/inkterm.log`.
 
 ## Run by hand
 
-    inkterm -k auto -s 2 -- mosh you@host
+    inkterm -k auto -r 1 -s 2 -- mosh you@host     # -r 1 = landscape
 
 See `inkterm -h` and the header comment in `inkterm/inkterm.c` for options.
