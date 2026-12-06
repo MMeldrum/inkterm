@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.4 - 2026-12-06
+- The default keyboard layout is now `uk-mac` (Apple UK). `KEYMAP=us` or `uk` in inkterm.conf for others.
+
 ## 0.7.3 - 2026-12-06
 Fixes
 - Stray characters in the menu between "6 Close menu" and the help line: that line of the menu box was

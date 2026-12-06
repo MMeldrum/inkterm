@@ -30,9 +30,9 @@ BOLD_ITALIC_FONT=
 # mid-session. Restored on exit. 0 = let it sleep as usual.
 KEEP_AWAKE=1
 
-# Keyboard layout: us, uk (UK PC keyboard: " on Shift+2, # beside Enter, AltGr+4 = euro),
+# Keyboard layout (default uk-mac): us, uk (UK PC keyboard: " on Shift+2, # beside Enter, AltGr+4 = euro),
 # uk-mac (Apple UK keyboard: pound on Shift+3, # on Option+3, euro on Option+2).
-KEYMAP=us
+KEYMAP=uk-mac
 
 # Visual bell: flash the screen inverted when a program rings the bell (Ctrl-G, tab completion
 # with no match, ...). 0 = off.
