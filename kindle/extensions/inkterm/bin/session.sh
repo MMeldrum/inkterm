@@ -1,6 +1,6 @@
 #!/bin/sh
 # One inkterm session: take the screen from the Kindle UI, run inkterm, give the screen back.
-#   session.sh ROTATION SIZE MODE POINTS COLUMNS        (see start.sh)
+#   session.sh ROTATION SIZE MODE POINTS COLUMNS TEST        (see start.sh)
 # Modes, based on KOReader's Kindle launcher (platform/kindle/koreader.sh):
 #   freeze  pause + SIGSTOP the Java framework (cvm), so nothing can draw; resuming is instant.
 #           (KOReader only does the cvm part on older firmware; here it's used on all.)
@@ -18,6 +18,7 @@ SIZE="${2:-2}"
 MODE="${3:-freeze}"
 PT="${4:-}"
 COLS="${5:-}"
+TEST="${6:-}"
 [ -z "$PT" ] && [ -z "$COLS" ] && COLS=48
 
 # 0.1.0/0.2.0 left a copy of the binary at /var/tmp/inkterm (= /tmp/inkterm); remove it if it's a file.
@@ -105,7 +106,17 @@ if [ "$MODE" = freeze ]; then
 fi
 
 cd /mnt/us
+if [ -n "$TEST" ]; then
+	# Typing latency test: a "program" that just lets the terminal echo what you type.
+	set -- "$@" -- /bin/sh -c 'printf "Typing latency test\r\n\r\nType anything (Enter for new lines).\r\nWhen done: Enter, then Ctrl-D.\r\n\r\n"; exec cat >/dev/null'
+fi
 "$RUN/inkterm" -k auto -r "$ROT" -g "$FLASH_SCREENS" -c "$IDLE_MS" -w "$SMALL_WFM" -W "$LARGE_WFM" -l "$LARGE_FRACTION" "$@"
 echo "session.sh: inkterm exited with status $?"
+
+if [ -n "$TEST" ]; then
+	RESULT=$(grep "typing latency" "$D/inkterm.log" | tail -1 | sed 's/^inkterm: typing latency: //')
+	"$RUN/inkterm" -M "Typing latency: ${RESULT:-no result}"
+	sleep 8
+fi
 
 /bin/sh "$D/bin/restore.sh"

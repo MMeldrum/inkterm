@@ -20,6 +20,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #define INK_ATTR_INVERSE 0x01u
 
@@ -49,9 +50,12 @@ typedef struct {
 } ink_options;
 
 typedef struct {
-	unsigned long updates;    /* A2 updates sent */
-	double        avg_ms;     /* average time from first change to A2 complete */
+	unsigned long updates;    /* screen updates sent (any refresh mode) */
+	double        avg_ms;     /* average time from first change to the update being complete */
 	double        max_ms;     /* worst case of the above */
+	unsigned long keys;       /* updates that followed a key press (see ink_note_input) */
+	double        key_avg_ms; /* average time from the key press to the update being complete */
+	double        key_max_ms; /* worst case of the above */
 	unsigned long cleanups;   /* GL16 cleanups */
 	unsigned long flashes;    /* full GC16 flashes */
 } ink_stats;
@@ -71,6 +75,9 @@ void ink_full_refresh(void);
 /* Tell the display thread that a batch of ink_put calls is complete. */
 void ink_flush(void);
 void ink_get_stats(ink_stats *out);
+/* Note that a key was pressed at time t (CLOCK_MONOTONIC). The next screen update is then also
+ * measured from the key press, for the keypress-to-screen latency stats. */
+void ink_note_input(const struct timespec *t);
 /* Stops the display thread (after it finishes the current update) and closes the framebuffer. */
 void ink_close(void);
 

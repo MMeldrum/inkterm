@@ -41,6 +41,8 @@ make -C inkterm CROSS=$CROSS- \
 mkdir -p out
 cp inkterm/inkterm inkterm/typewriter out/
 ${CROSS}-strip out/inkterm out/typewriter
-cp out/inkterm out/typewriter kindle/extensions/inkterm/bin/
+cp out/inkterm kindle/extensions/inkterm/bin/
+# typewriter is no longer shipped (the KUAL latency test uses inkterm); it stays in out/ as a dev tool
+rm -f kindle/extensions/inkterm/bin/typewriter
 echo "== done"
 file out/*

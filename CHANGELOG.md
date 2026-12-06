@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.1 - 2026-12-06
+Fixes
+- KUAL "Typing latency test" did nothing: the old `typewriter` reads keys from its standard input,
+  which is empty when started from KUAL, and it had none of the later launcher improvements.
+  The test is now an inkterm session (landscape, your font, Kindle UI paused) running a simple echo;
+  press Enter then Ctrl-D to finish, and the result shows on screen for a few seconds.
+
+New
+- inkterm measures keypress-to-screen latency (from the keyboard event's kernel timestamp to the
+  refresh completing, so it includes the shell's echo) and logs it on exit, in normal sessions too:
+  `inkterm: typing latency: N keys, avg X ms, worst Y ms`.
+- `ink_note_input()` in inkdisplay for this; `ink_stats` gains `keys`, `key_avg_ms`, `key_max_ms`.
+- `typewriter` is no longer copied to the Kindle (still built into `out/` as a dev tool).
+
 ## 0.5.0 - 2026-12-06
 New
 - Home screen shortcut: `documents/inkterm.sh` is a scriptlet (supported by the Universal Hotfix that

@@ -46,6 +46,8 @@ static struct {
 	uint8_t        *dirty_row; /* rows changed since the display thread last looked */
 	bool            dirty_any, want_clear, quit;
 	struct timespec first_change; /* when the oldest not-yet-displayed change happened */
+	struct timespec input_time;   /* oldest key press not yet shown on screen */
+	bool            input_pending;
 	ink_stats       stats;
 
 	/* display thread only */
@@ -263,8 +265,12 @@ static void *display_main(void *arg)
 		}
 		bool            clear = S.want_clear;
 		bool            work  = S.dirty_any || clear;
-		struct timespec since = S.first_change;
+		struct timespec since     = S.first_change;
+		struct timespec key_time  = S.input_time;
+		bool            had_input = false;
 		if (work) {
+			had_input       = S.input_pending;
+			S.input_pending = false;
 			if (clear)
 				memset(S.dirty_row, 1, (size_t) S.rows);
 			for (int row = 0; row < S.rows; row++) {
@@ -313,6 +319,15 @@ static void *display_main(void *arg)
 				S.stats.avg_ms += (lat - S.stats.avg_ms) / (double) S.stats.updates;
 				if (lat > S.stats.max_ms)
 					S.stats.max_ms = lat;
+				if (had_input) {
+					double klat = ms_between(&key_time, &done);
+					if (klat >= 0 && klat < 5000) { /* ignore stale or bogus timestamps */
+						S.stats.keys++;
+						S.stats.key_avg_ms += (klat - S.stats.key_avg_ms) / (double) S.stats.keys;
+						if (klat > S.stats.key_max_ms)
+							S.stats.key_max_ms = klat;
+					}
+				}
 				pthread_mutex_unlock(&S.mu);
 
 				if (is_fast_wfm(wfm)) {
@@ -563,6 +578,16 @@ void ink_flush(void)
 	pthread_mutex_lock(&S.mu);
 	if (S.dirty_any)
 		pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_note_input(const struct timespec *t)
+{
+	pthread_mutex_lock(&S.mu);
+	if (!S.input_pending) { /* keep the oldest unshown key press */
+		S.input_time    = *t;
+		S.input_pending = true;
+	}
 	pthread_mutex_unlock(&S.mu);
 }
 

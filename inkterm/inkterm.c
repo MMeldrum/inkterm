@@ -55,6 +55,7 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <vterm.h>
@@ -207,13 +208,23 @@ static int looks_like_keyboard(int fd)
 	return test_bit(keys, KEY_A) && test_bit(keys, KEY_Z) && test_bit(keys, KEY_SPACE);
 }
 
+/* Ask for key event timestamps on CLOCK_MONOTONIC, to compare with the display's clock. */
+static int kbd_mono_clock;
+static void set_mono_clock(int fd)
+{
+	int clk        = CLOCK_MONOTONIC;
+	kbd_mono_clock = ioctl(fd, EVIOCSCLOCKID, &clk) == 0;
+}
+
 static int open_keyboard(void)
 {
 	char path[300];
 	if (strcmp(kbd_path_opt, "auto") != 0) {
 		int fd = open(kbd_path_opt, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (fd >= 0)
+		if (fd >= 0) {
 			ioctl(fd, EVIOCGRAB, 1);
+			set_mono_clock(fd);
+		}
 		return fd;
 	}
 	DIR *d = opendir("/dev/input");
@@ -230,6 +241,7 @@ static int open_keyboard(void)
 			continue;
 		if (looks_like_keyboard(fd)) {
 			ioctl(fd, EVIOCGRAB, 1);
+			set_mono_clock(fd);
 			found = fd;
 			fprintf(stderr, "inkterm: keyboard %s\n", path);
 		} else {
@@ -307,6 +319,16 @@ static void handle_key(int code, int value)
 	vterm_keyboard_unichar(vt, (uint32_t) (unsigned char) ch, mod & ~VTERM_MOD_SHIFT);
 }
 
+static int is_modifier(int code)
+{
+	switch (code) {
+	case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: case KEY_LEFTCTRL: case KEY_RIGHTCTRL:
+	case KEY_LEFTALT: case KEY_RIGHTALT: case KEY_CAPSLOCK: case KEY_LEFTMETA: case KEY_RIGHTMETA:
+		return 1;
+	}
+	return 0;
+}
+
 static void read_keyboard(void)
 {
 	struct input_event ev[64];
@@ -320,8 +342,19 @@ static void read_keyboard(void)
 			return;
 		}
 		for (size_t i = 0; i < (size_t) n / sizeof(ev[0]); i++)
-			if (ev[i].type == EV_KEY)
+			if (ev[i].type == EV_KEY) {
+				if (ev[i].value != 0 && !is_modifier(ev[i].code)) {
+					struct timespec t;
+					if (kbd_mono_clock) {
+						t.tv_sec  = ev[i].input_event_sec;
+						t.tv_nsec = (long) ev[i].input_event_usec * 1000L;
+					} else {
+						clock_gettime(CLOCK_MONOTONIC, &t);
+					}
+					ink_note_input(&t);
+				}
 				handle_key(ev[i].code, ev[i].value);
+			}
 		if ((size_t) n < sizeof(ev))
 			return;
 	}
@@ -537,8 +570,12 @@ int main(int argc, char **argv)
 			ssize_t len = read(STDIN_FILENO, buf, sizeof(buf));
 			if (len <= 0)
 				stdin_is_tty = 0;
-			else
+			else {
+				struct timespec t;
+				clock_gettime(CLOCK_MONOTONIC, &t);
+				ink_note_input(&t);
 				cb_output(buf, (size_t) len, NULL);
+			}
 		}
 		if (i_kbd >= 0 && (pfd[i_kbd].revents & (POLLIN | POLLHUP | POLLERR)))
 			read_keyboard();
@@ -558,7 +595,12 @@ int main(int argc, char **argv)
 	ink_get_stats(&s);
 	ink_close();
 	vterm_free(vt);
-	fprintf(stderr, "inkterm: %lu A2 updates, avg %.1f ms, max %.1f ms (change -> panel done)\n", s.updates,
+	fprintf(stderr, "inkterm: %lu screen updates, avg %.1f ms, max %.1f ms (change -> screen done)\n", s.updates,
 		s.avg_ms, s.max_ms);
+	if (s.keys)
+		fprintf(stderr, "inkterm: typing latency: %lu keys, avg %.0f ms, worst %.0f ms (key press -> screen done)\n",
+			s.keys, s.key_avg_ms, s.key_max_ms);
+	else
+		fprintf(stderr, "inkterm: typing latency: no key presses measured\n");
 	return 0;
 }
