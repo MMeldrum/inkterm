@@ -38,6 +38,7 @@ static struct {
 	FBInkOTConfig otc;
 	int           cell_w, cell_h; /* pixels per character cell */
 	double        screen_area;    /* area of the character grid, pixels */
+	int           view_w, view_h; /* screen size in pixels (current rotation) */
 	WFM_MODE_INDEX_T small_wfm, large_wfm;
 	int           x0, y0;         /* pixel origin of the grid (leftover space split evenly) */
 
@@ -46,7 +47,7 @@ static struct {
 	pthread_cond_t  cv;
 	cell           *want;      /* what the terminal wants on screen */
 	uint8_t        *dirty_row; /* rows changed since the display thread last looked */
-	bool            dirty_any, want_clear, quit;
+	bool            dirty_any, want_clear, want_bell, quit;
 	struct timespec first_change; /* when the oldest not-yet-displayed change happened */
 	struct timespec input_time;   /* oldest key press not yet shown on screen */
 	bool            input_pending;
@@ -281,7 +282,7 @@ static void *display_main(void *arg)
 	for (;;) {
 		pthread_mutex_lock(&S.mu);
 		bool timed_out = false;
-		while (!S.quit && !S.dirty_any && !S.want_clear) {
+		while (!S.quit && !S.dirty_any && !S.want_clear && !S.want_bell) {
 			if (!has_deadline) {
 				pthread_cond_wait(&S.cv, &S.mu);
 			} else if (pthread_cond_timedwait(&S.cv, &S.mu, &deadline) == ETIMEDOUT) {
@@ -293,6 +294,8 @@ static void *display_main(void *arg)
 			pthread_mutex_unlock(&S.mu);
 			break;
 		}
+		bool            bell  = S.want_bell;
+		S.want_bell           = false;
 		bool            clear = S.want_clear;
 		bool            work  = S.dirty_any || clear;
 		struct timespec since     = S.first_change;
@@ -332,6 +335,28 @@ static void *display_main(void *arg)
 			S.stats.flashes++;
 			pthread_mutex_unlock(&S.mu);
 			continue;
+		}
+
+		if (bell && !clear) {
+			/* invert the whole screen with A2 and back: quick, no full flash */
+			static struct timespec last_bell;
+			struct timespec        now;
+			now_mono(&now);
+			if (ms_between(&last_bell, &now) >= 1000) {
+				last_bell = now;
+				fbink_invert_rect(S.fd, NULL, false);
+				refresh(NULL, WFM_A2, false);
+				fbink_invert_rect(S.fd, NULL, false);
+				refresh(NULL, WFM_A2, false);
+				/* A2 over anti-aliased text: queue a cleanup of the whole terminal */
+				box_add(&ghost, 0, 0, S.view_w, S.view_h);
+				a2_area += S.screen_area;
+				now_mono(&deadline);
+				add_ms(&deadline, S.opt.idle_cleanup_ms);
+				has_deadline = true;
+			}
+			if (!work)
+				continue;
 		}
 
 		if (work) {
@@ -481,6 +506,8 @@ int ink_open(const ink_options *opt)
 	S.rows        = st.max_rows;
 	S.cols        = st.max_cols;
 	S.screen_area = (double) st.font_w * S.cols * (double) st.font_h * S.rows; /* bitmap grid */
+	S.view_w      = (int) st.view_width;
+	S.view_h      = (int) st.view_height;
 
 	if (S.opt.ot_font) {
 		if (fbink_add_ot_font(S.opt.ot_font, FNT_REGULAR) < 0) {
@@ -604,6 +631,14 @@ void ink_clear(void)
 		S.want[i] = (cell){ ' ', 0 };
 	S.want_clear = true;
 	now_mono(&S.first_change);
+	pthread_cond_signal(&S.cv);
+	pthread_mutex_unlock(&S.mu);
+}
+
+void ink_bell(void)
+{
+	pthread_mutex_lock(&S.mu);
+	S.want_bell = true;
 	pthread_cond_signal(&S.cv);
 	pthread_mutex_unlock(&S.mu);
 }

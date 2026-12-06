@@ -23,6 +23,7 @@
  *                               (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
+ *   -n                          no visual bell (by default the screen flashes inverted on Ctrl-G / BEL)
  *   -K LAYOUT                   keyboard layout for -k: us (default), uk (PC), uk-mac (Apple UK)
  *   -c MS                       idle time before the cleanup refresh (default 1500)
  *   -w WFM                      refresh mode for small updates (typing): A2 (default), DU, GL16, GC16, REAGL, AUTO
@@ -152,7 +153,17 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
 	return 1;
 }
 
+static int visual_bell = 1;
+static int cb_bell(void *user)
+{
+	(void) user;
+	if (visual_bell)
+		ink_bell();
+	return 1;
+}
+
 static VTermScreenCallbacks screen_cbs = {
+	.bell        = cb_bell,
 	.damage      = cb_damage,
 	.movecursor  = cb_movecursor,
 	.settermprop = cb_settermprop,
@@ -500,7 +511,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -511,10 +522,11 @@ int main(int argc, char **argv)
 	int         pause_fw = 0;
 	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "nk:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'K': keymap_name = optarg; break;
+		case 'n': visual_bell = 0; break;
 		case 'T': opt.ot_font = optarg; break;
 		case 'B': opt.ot_font_bold = optarg; break;
 		case 'I': opt.ot_font_italic = optarg; break;

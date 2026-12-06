@@ -51,9 +51,10 @@ LARGE_WFM=GC16
 LARGE_FRACTION=0.25
 KEEP_AWAKE=1
 KEYMAP=us
+VISUAL_BELL=1
 [ -f "$D/inkterm.conf.default" ] && . "$D/inkterm.conf.default"
 [ -f "$D/inkterm.conf" ] && . "$D/inkterm.conf"
-echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS KEYMAP=$KEYMAP FONT=${FONT:-auto}"
+echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS KEYMAP=$KEYMAP VISUAL_BELL=$VISUAL_BELL FONT=${FONT:-auto}"
 
 # Font: the same one kterm gets when it asks for "Monospace", unless FONT is set.
 FONT="${INKTERM_FONT:-$FONT}"
@@ -139,6 +140,8 @@ if [ "$MODE" = freeze ]; then
 fi
 
 cd /mnt/us
+[ "$VISUAL_BELL" = 0 ] && set -- -n "$@"
+
 if [ -n "$TEST" ]; then
 	# Typing latency test: a "program" that just lets the terminal echo what you type.
 	set -- "$@" -- /bin/sh -c 'printf "Typing latency test\r\n\r\nType anything (Enter for new lines).\r\nWhen done: Enter, then Ctrl-D.\r\n\r\n"; exec cat >/dev/null'

@@ -78,6 +78,8 @@ void ink_get(int row, int col, uint32_t *codepoint, uint8_t *attr);
 void ink_clear(void);
 /* Full flashing GC16 refresh of the current contents (clears accumulated ghosting). */
 void ink_full_refresh(void);
+/* Visual bell: briefly invert the screen (at most about once a second). */
+void ink_bell(void);
 /* Tell the display thread that a batch of ink_put calls is complete. */
 void ink_flush(void);
 void ink_get_stats(ink_stats *out);

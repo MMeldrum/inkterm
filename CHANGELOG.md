@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2 - 2026-12-06
+- Visual bell: when a program rings the bell (Ctrl-G, a tab completion with no match, ...) the screen
+  briefly flashes inverted (two quick A2 refreshes, then the usual cleanup), at most about once a second.
+  `VISUAL_BELL=0` in inkterm.conf or `inkterm -n` turns it off.
+
 ## 0.6.1 - 2026-12-06
 - Italics and underline. Italic and bold italic text use the matching font files (KindleBlackboxItalic and
   BoldItalic, found via fc-match; `ITALIC_FONT=` / `BOLD_ITALIC_FONT=` override; `inkterm -I/-J`), falling
