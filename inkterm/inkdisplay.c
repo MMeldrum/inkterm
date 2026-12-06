@@ -33,6 +33,7 @@ static struct {
 
 	/* OpenType rendering (when opt.ot_font is set and loads) */
 	bool          ot;
+	bool          ot_bold; /* bold font loaded */
 	FBInkOTConfig otc;
 	int           cell_w, cell_h; /* pixels per character cell */
 	double        screen_area;    /* area of the character grid, pixels */
@@ -187,6 +188,7 @@ static void draw_run_ot(int row, int c0, int c1, uint8_t attr, const cell *src, 
 		}
 		buf[n] = '\0';
 		FBInkOTConfig oc  = S.otc;
+		oc.style        = ((attr & INK_ATTR_BOLD) && S.ot_bold) ? FNT_BOLD : FNT_REGULAR;
 		oc.margins.left = (short int) (S.x0 + start * S.cell_w);
 		oc.margins.top  = (short int) y;
 		fbink_print_ot(S.fd, buf, &oc, &pc, NULL);
@@ -469,6 +471,12 @@ int ink_open(const ink_options *opt)
 				S.cols   = (int) st.view_width / cw;
 				S.rows   = (int) st.view_height / ch;
 				S.screen_area = (double) S.cols * cw * (double) S.rows * ch; /* OT grid */
+				if (S.opt.ot_font_bold && *S.opt.ot_font_bold) {
+					if (fbink_add_ot_font(S.opt.ot_font_bold, FNT_BOLD) == 0)
+						S.ot_bold = true;
+					else
+						fprintf(stderr, "inkdisplay: could not load bold font %s\n", S.opt.ot_font_bold);
+				}
 				S.x0     = ((int) st.view_width - S.cols * cw) / 2;
 				S.y0     = ((int) st.view_height - S.rows * ch) / 2;
 				if (S.otc.size_px)
@@ -610,7 +618,8 @@ void ink_close(void)
 	}
 	if (S.ot) {
 		fbink_free_ot_fonts();
-		S.ot = false;
+		S.ot      = false;
+		S.ot_bold = false;
 	}
 	if (S.fd > 0) {
 		if (S.rotated) {

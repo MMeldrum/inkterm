@@ -20,8 +20,9 @@ FLASH_SCREENS=2
 # Pause (milliseconds) before the cleanup refresh after you stop typing.
 IDLE_MS=1500
 
-# Font file. Empty = the one kterm uses ("Monospace" via fc-match).
+# Font files. Empty = the ones kterm uses ("Monospace" and "Monospace:bold" via fc-match).
 FONT=
+BOLD_FONT=
 
 # Keep the Kindle awake (no screensaver / sleep) while inkterm runs, so it doesn't drop Wi-Fi
 # mid-session. Restored on exit. 0 = let it sleep as usual.

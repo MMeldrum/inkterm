@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 - 2026-12-06
+- Bold text. Bold cells (`ls --color`, git, vim, tmux, shell prompts) are drawn with the bold version
+  of the font. The launcher finds it like kterm's font (`fc-match 'Monospace:bold'`, i.e.
+  KindleBlackboxBold); `BOLD_FONT=` in inkterm.conf overrides it; `inkterm -B FILE`.
+
 ## 0.5.3 - 2026-12-06
 - Keyboard layouts for the Bluetooth keyboard: `KEYMAP=us` (default), `uk` (UK PC: " on Shift+2,
   £ on Shift+3, @ on Shift+', # and ~ beside Enter, \\ and | beside left Shift, ¬ on Shift+`,

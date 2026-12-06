@@ -43,6 +43,7 @@ fi
 FLASH_SCREENS=2
 IDLE_MS=1500
 FONT=
+BOLD_FONT=
 SMALL_WFM=A2
 LARGE_WFM=GC16
 LARGE_FRACTION=0.25
@@ -59,11 +60,20 @@ if [ -z "$FONT" ] && command -v fc-match >/dev/null 2>&1; then
 fi
 if [ -n "$FONT" ] && [ -f "$FONT" ]; then
 	if [ -n "$COLS" ]; then set -- -T "$FONT" -C "$COLS"; else set -- -T "$FONT" -P "$PT"; fi
+	# bold: the matching bold file, if the font system has a different one
+	if [ -z "$BOLD_FONT" ] && command -v fc-match >/dev/null 2>&1; then
+		BOLD_FONT=$(fc-match -f '%{file}' 'Monospace:bold' 2>/dev/null)
+	fi
+	if [ -n "$BOLD_FONT" ] && [ -f "$BOLD_FONT" ] && [ "$BOLD_FONT" != "$FONT" ]; then
+		set -- "$@" -B "$BOLD_FONT"
+	else
+		BOLD_FONT=
+	fi
 else
 	echo "session.sh: no TrueType monospace font found (fc-match: '$FONT'), using the bitmap font"
 	set -- -s "$SIZE"
 fi
-echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-bitmap} ${COLS:+$COLS columns}${PT:+${PT}pt}"
+echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-bitmap} ${COLS:+$COLS columns}${PT:+${PT}pt}, bold ${BOLD_FONT:-none}"
 
 # Let KUAL close before we take over.
 sleep 1

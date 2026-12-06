@@ -12,6 +12,7 @@
  *                               Kindle UI doesn't also receive them.
  *   -T FILE                     TrueType/OpenType monospace font to use (e.g. what kterm uses);
  *                               without it, FBInk's built-in bitmap font is used
+ *   -B FILE                     bold version of the -T font, for bold text
  *   -P PT                       size of that font in points (default 8)
  *   -C N                        instead of -P: size the font so N columns fit across the screen's short
  *                               side (same physical size in portrait and landscape; kterm's default is 48)
@@ -111,7 +112,10 @@ static void render_cell(int row, int col)
 	if (cursor_visible && row == cursor.row && col == cursor.col)
 		inverse ^= 1;
 
-	ink_put(row, col, cp, inverse ? INK_ATTR_INVERSE : 0);
+	uint8_t attr = inverse ? INK_ATTR_INVERSE : 0;
+	if (cell.attrs.bold)
+		attr |= INK_ATTR_BOLD;
+	ink_put(row, col, cp, attr);
 }
 
 static int cb_damage(VTermRect rect, void *user)
@@ -491,7 +495,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -502,11 +506,12 @@ int main(int argc, char **argv)
 	int         pause_fw = 0;
 	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "k:K:T:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "k:K:T:B:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'K': keymap_name = optarg; break;
 		case 'T': opt.ot_font = optarg; break;
+		case 'B': opt.ot_font_bold = optarg; break;
 		case 'P': opt.ot_size_pt = (float) atof(optarg); break;
 		case 'C': opt.ot_fit_cols = atoi(optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
