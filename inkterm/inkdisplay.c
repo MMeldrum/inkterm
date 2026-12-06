@@ -175,13 +175,13 @@ static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box
 	FBInkConfig c = S.cfg;
 	c.row         = (short int) row;
 	c.col         = (short int) c0;
-	c.is_inverted = (attr & INK_ATTR_INVERSE) != 0;
+	c.is_inverted = ((attr & INK_ATTR_INVERSE) != 0) != S.opt.dark;
 	if (fbink_print(S.fd, buf, &c) < 0)
 		return;
 
 	FBInkRect r = fbink_get_last_rect(false);
 	if (attr & INK_ATTR_UNDERLINE)
-		draw_underline(r.left, r.top, r.width, r.height, (attr & INK_ATTR_INVERSE) != 0);
+		draw_underline(r.left, r.top, r.width, r.height, c.is_inverted);
 	box_add(dirty, r.left, r.top, r.width, r.height);
 }
 
@@ -189,7 +189,7 @@ static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box
  * position (so nothing depends on how FBInk handles spaces or advances between segments). */
 static void draw_run_ot(int row, int c0, int c1, uint8_t attr, const cell *src, box *dirty)
 {
-	bool      inv = (attr & INK_ATTR_INVERSE) != 0;
+	bool      inv = ((attr & INK_ATTR_INVERSE) != 0) != S.opt.dark; /* dark mode swaps the colours */
 	int       x   = S.x0 + c0 * S.cell_w;
 	int       y   = S.y0 + row * S.cell_h;
 	FBInkRect r   = { (unsigned short) x, (unsigned short) y, (unsigned short) ((c1 - c0) * S.cell_w),
@@ -332,7 +332,9 @@ static void *display_main(void *arg)
 			/* wipe the whole framebuffer, including the margins outside the cell grid
 			 * (otherwise whatever the Kindle UI drew there stays visible), then
 			 * force every cell to be redrawn and do one full flashing refresh */
-			fbink_cls(S.fd, &S.cfg, NULL, false);
+			FBInkConfig cls = S.cfg;
+			cls.is_inverted  = S.opt.dark; /* black background in dark mode */
+			fbink_cls(S.fd, &cls, NULL, false);
 			for (size_t i = 0; i < (size_t) S.rows * S.cols; i++)
 				S.shown[i].cp = CELL_UNKNOWN;
 			draw_changes();

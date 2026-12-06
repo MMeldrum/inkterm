@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 - 2026-12-06
+New
+- Dark mode: white text on black, done in software so it works on any panel. Toggle with the menu's
+  "6 Dark mode" (remembered), or `DARK=1` in inkterm.conf; `inkterm -d`. Menu items after it moved down:
+  7 Full refresh, 8 Exit, 9 Close.
+
 ## 0.8.1 - 2026-12-06
 New
 - Frontlight in the menu: "4 Light brighter" / "5 Light dimmer" (current level shown), in steps of 2 up to

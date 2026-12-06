@@ -22,7 +22,7 @@ TEST="${6:-}"
 LOCAL="${7:-}"
 # Rotation / text size not given: use what was last chosen in inkterm's menu, else the defaults.
 STATEFILE="$D/inkterm.state"
-STATE_ROT=; STATE_COLS=; STATE_PT=
+STATE_ROT=; STATE_COLS=; STATE_PT=; STATE_DARK=
 [ -f "$STATEFILE" ] && . "$STATEFILE"
 [ -z "$ROT" ] && ROT="${STATE_ROT:-1}"
 if [ -z "$PT" ] && [ -z "$COLS" ]; then
@@ -66,6 +66,7 @@ TOUCH_DEBUG=0
 SSH_HOST=
 SSH_PORT=22
 SSH_KEY=
+DARK=0
 [ -f "$D/inkterm.conf.default" ] && . "$D/inkterm.conf.default"
 [ -f "$D/inkterm.conf" ] && . "$D/inkterm.conf"
 echo "session.sh: settings SMALL_WFM=$SMALL_WFM LARGE_WFM=$LARGE_WFM LARGE_FRACTION=$LARGE_FRACTION FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS KEYMAP=$KEYMAP VISUAL_BELL=$VISUAL_BELL TOUCH=$TOUCH${TOUCH_FIXES:+ TOUCH_FIXES=$TOUCH_FIXES} FONT=${FONT:-auto}${SSH_HOST:+ SSH_HOST=$SSH_HOST}"
@@ -155,6 +156,7 @@ fi
 
 cd /mnt/us
 [ "$VISUAL_BELL" = 0 ] && set -- -n "$@"
+[ "${STATE_DARK:-$DARK}" = 1 ] && set -- -d "$@"
 if [ "$TOUCH" = 1 ]; then
 	[ "$TOUCH_DEBUG" = 1 ] && set -- -D "$@"
 	[ -n "$TOUCH_FIXES" ] && set -- -X "$TOUCH_FIXES" "$@"

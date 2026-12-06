@@ -27,6 +27,7 @@
  *   -X FIXES                    touch mapping fixes, comma-separated: swap, invx, invy, rot1-3
  *   -D                          log touches (raw and mapped), to calibrate -X
  *   -S FILE                     where the menu saves rotation / text size (read by the launcher)
+ *   -d                          dark mode (white text on black)
  *   -n                          no visual bell (by default the screen flashes inverted on Ctrl-G / BEL)
  *   -K LAYOUT                   keyboard layout for -k: us (default), uk (PC), uk-mac (Apple UK)
  *   -c MS                       idle time before the cleanup refresh (default 1500)
@@ -338,10 +339,11 @@ static void close_keyboard(void)
 
 /* ---------- menu (F11, or two-finger tap) ---------- */
 
-enum { MI_ROTATE, MI_LARGER, MI_SMALLER, MI_LIGHT_UP, MI_LIGHT_DOWN, MI_REFRESH, MI_EXIT, MI_CLOSE, MENU_N };
+enum { MI_ROTATE, MI_LARGER, MI_SMALLER, MI_LIGHT_UP, MI_LIGHT_DOWN, MI_DARK, MI_REFRESH, MI_EXIT, MI_CLOSE,
+       MENU_N };
 static const char *menu_items[MENU_N] = { "Rotate (quarter turn)", "Larger text",  "Smaller text",
-					  "Light brighter",        "Light dimmer", "Full refresh",
-					  "Exit inkterm",          "Close menu" };
+					  "Light brighter",        "Light dimmer", "Dark mode",
+					  "Full refresh",          "Exit inkterm", "Close menu" };
 
 /* Frontlight, through the Kindle's power daemon (independent of the framework, so it works while
  * the UI is frozen). Returns -1 if unavailable. */
@@ -466,6 +468,8 @@ static void menu_draw(void)
 	for (int i = 0; i < MENU_N && i + 2 < h - 1; i++) {
 		if ((i == MI_LIGHT_UP || i == MI_LIGHT_DOWN) && light >= 0)
 			snprintf(line, sizeof(line), "%d  %s (%d)", i + 1, menu_items[i], light);
+		else if (i == MI_DARK)
+			snprintf(line, sizeof(line), "%d  %s: %s", i + 1, menu_items[i], opt.dark ? "on" : "off");
 		else
 			snprintf(line, sizeof(line), "%d  %s", i + 1, menu_items[i]);
 		menu_line(cp, at, w, i + 2, line, i == menu_sel ? INK_ATTR_BOLD : INK_ATTR_INVERSE);
@@ -495,6 +499,7 @@ static void save_state(void)
 		return;
 	fprintf(f, "# written by inkterm's menu; used when inkterm is started without explicit settings\n");
 	fprintf(f, "STATE_ROT=%u\n", opt.set_rotation ? (unsigned) opt.rotation : 0u);
+	fprintf(f, "STATE_DARK=%d\n", opt.dark ? 1 : 0);
 	if (opt.ot_font && opt.ot_fit_cols > 0)
 		fprintf(f, "STATE_COLS=%d\n", opt.ot_fit_cols);
 	else if (opt.ot_font)
@@ -558,6 +563,10 @@ static void menu_activate(int item)
 		break;
 	case MI_LARGER: text_size(1); break;
 	case MI_SMALLER: text_size(0); break;
+	case MI_DARK:
+		opt.dark = !opt.dark;
+		reconfigure();
+		break;
 	case MI_REFRESH: ink_full_refresh(); break;
 	case MI_EXIT: kill(child_pid, SIGHUP); break; /* the shell exits, then so do we */
 	default: break;
@@ -1016,7 +1025,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-n] [-S statefile] [-x auto] [-X fixes] [-D] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-B bold.ttf] [-I italic.ttf] [-J bolditalic.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-d] [-n] [-S statefile] [-x auto] [-X fixes] [-D] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -1027,11 +1036,12 @@ int main(int argc, char **argv)
 	int         pause_fw = 0;
 	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "Dx:X:nS:k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "dDx:X:nS:k:K:T:B:I:J:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'K': keymap_name = optarg; break;
 		case 'n': visual_bell = 0; break;
+		case 'd': opt.dark = true; break;
 		case 'S': state_path = optarg; break;
 		case 'x': snprintf(touch_path_opt, sizeof(touch_path_opt), "%s", optarg); break;
 		case 'X': parse_touch_opts(optarg); break;

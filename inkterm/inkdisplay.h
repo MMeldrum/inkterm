@@ -49,6 +49,7 @@ typedef struct {
 	int         ot_fit_cols;  /* if > 0: instead of ot_size_pt, pick the largest pixel size that fits this
 	                           * many columns across the screen's SHORT side (so text is the same physical
 	                           * size in portrait and landscape). kterm's default is 48. */
+	bool    dark;             /* dark mode: white text on black (done in software, any panel) */
 	bool    set_rotation;     /* rotate the screen while open (restored by ink_close) */
 	uint8_t rotation;         /* quarter turns relative to the orientation at startup:
 	                           * 0 = unchanged, 1 = a quarter turn, 2 = half turn, 3 = a quarter turn the other way.

@@ -52,3 +52,6 @@ TOUCH_DEBUG=0
 SSH_HOST=
 SSH_PORT=22
 SSH_KEY=
+
+# Dark mode (white text on black). The menu's Dark mode item overrides this and is remembered.
+DARK=0
