@@ -34,6 +34,7 @@ static struct {
 	/* OpenType rendering (when opt.ot_font is set and loads) */
 	bool          ot;
 	bool          ot_bold; /* bold font loaded */
+	bool          ot_italic, ot_bold_italic;
 	FBInkOTConfig otc;
 	int           cell_w, cell_h; /* pixels per character cell */
 	double        screen_area;    /* area of the character grid, pixels */
@@ -133,6 +134,29 @@ static bool is_fast_wfm(WFM_MODE_INDEX_T w) { return w == WFM_A2 || w == WFM_DU;
 
 /* ---------- drawing (display thread) ---------- */
 
+/* Which loaded font to use for these attributes (falling back to the closest one available). */
+static FONT_STYLE_T ot_style(uint8_t attr)
+{
+	bool b = (attr & INK_ATTR_BOLD) != 0, i = (attr & INK_ATTR_ITALIC) != 0;
+	if (b && i && S.ot_bold_italic)
+		return FNT_BOLD_ITALIC;
+	if (i && S.ot_italic)
+		return FNT_ITALIC;
+	if (b && S.ot_bold)
+		return FNT_BOLD;
+	return FNT_REGULAR;
+}
+
+/* A line along the bottom of a run of cells, in the text colour. */
+static void draw_underline(int x, int y, int w, int h, bool inverted)
+{
+	int       t = h / 16 > 1 ? h / 16 : 1;
+	FBInkRect u = { (unsigned short) x, (unsigned short) (y + h - 2 * t), (unsigned short) w, (unsigned short) t };
+	FBInkConfig fill = S.cfg;
+	fill.is_inverted = false;
+	fbink_fill_rect_gray(S.fd, &fill, &u, false, inverted ? 0xFF : 0x00);
+}
+
 /* Draw one run of same-attribute cells into the framebuffer (no refresh). */
 static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box *dirty)
 {
@@ -152,6 +176,8 @@ static void draw_run(int row, int c0, int c1, uint8_t attr, const cell *src, box
 		return;
 
 	FBInkRect r = fbink_get_last_rect(false);
+	if (attr & INK_ATTR_UNDERLINE)
+		draw_underline(r.left, r.top, r.width, r.height, (attr & INK_ATTR_INVERSE) != 0);
 	box_add(dirty, r.left, r.top, r.width, r.height);
 }
 
@@ -188,11 +214,13 @@ static void draw_run_ot(int row, int c0, int c1, uint8_t attr, const cell *src, 
 		}
 		buf[n] = '\0';
 		FBInkOTConfig oc  = S.otc;
-		oc.style        = ((attr & INK_ATTR_BOLD) && S.ot_bold) ? FNT_BOLD : FNT_REGULAR;
+		oc.style        = ot_style(attr);
 		oc.margins.left = (short int) (S.x0 + start * S.cell_w);
 		oc.margins.top  = (short int) y;
 		fbink_print_ot(S.fd, buf, &oc, &pc, NULL);
 	}
+	if (attr & INK_ATTR_UNDERLINE)
+		draw_underline(x, y, (c1 - c0) * S.cell_w, S.cell_h, inv);
 	box_add(dirty, x, y, (c1 - c0) * S.cell_w, S.cell_h);
 }
 
@@ -374,6 +402,17 @@ static void *display_main(void *arg)
 	return NULL;
 }
 
+/* Load an optional extra style of the OT font; false if not given or it fails. */
+static bool load_style(const char *path, FONT_STYLE_T style, const char *what)
+{
+	if (!path || !*path)
+		return false;
+	if (fbink_add_ot_font(path, style) == 0)
+		return true;
+	fprintf(stderr, "inkdisplay: could not load %s font %s\n", what, path);
+	return false;
+}
+
 /* Measure the character cell of the loaded OT font at S.otc's current size: the width difference
  * between 20 and 10 zeros is the advance of 10 characters (side bearings cancel out); one line's
  * box height is the line height. */
@@ -471,12 +510,9 @@ int ink_open(const ink_options *opt)
 				S.cols   = (int) st.view_width / cw;
 				S.rows   = (int) st.view_height / ch;
 				S.screen_area = (double) S.cols * cw * (double) S.rows * ch; /* OT grid */
-				if (S.opt.ot_font_bold && *S.opt.ot_font_bold) {
-					if (fbink_add_ot_font(S.opt.ot_font_bold, FNT_BOLD) == 0)
-						S.ot_bold = true;
-					else
-						fprintf(stderr, "inkdisplay: could not load bold font %s\n", S.opt.ot_font_bold);
-				}
+				S.ot_bold        = load_style(S.opt.ot_font_bold, FNT_BOLD, "bold");
+				S.ot_italic      = load_style(S.opt.ot_font_italic, FNT_ITALIC, "italic");
+				S.ot_bold_italic = load_style(S.opt.ot_font_bold_italic, FNT_BOLD_ITALIC, "bold italic");
 				S.x0     = ((int) st.view_width - S.cols * cw) / 2;
 				S.y0     = ((int) st.view_height - S.rows * ch) / 2;
 				if (S.otc.size_px)
@@ -619,7 +655,7 @@ void ink_close(void)
 	if (S.ot) {
 		fbink_free_ot_fonts();
 		S.ot      = false;
-		S.ot_bold = false;
+		S.ot_bold = S.ot_italic = S.ot_bold_italic = false;
 	}
 	if (S.fd > 0) {
 		if (S.rotated) {

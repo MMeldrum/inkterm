@@ -23,7 +23,9 @@
 #include <time.h>
 
 #define INK_ATTR_INVERSE 0x01u
-#define INK_ATTR_BOLD    0x02u
+#define INK_ATTR_BOLD      0x02u
+#define INK_ATTR_ITALIC    0x04u
+#define INK_ATTR_UNDERLINE 0x08u
 
 typedef struct {
 	int     idle_cleanup_ms;  /* GL16 cleanup after this much idle time (default 1500).
@@ -41,6 +43,8 @@ typedef struct {
 	uint8_t fontmult;         /* FBInk bitmap font scaling; 0 = FBInk's default for the screen */
 	const char *ot_font;      /* path to a TrueType/OpenType font (monospace!); NULL = use the bitmap font */
 	const char *ot_font_bold; /* optional bold version of it, for INK_ATTR_BOLD cells */
+	const char *ot_font_italic;      /* optional italic version, for INK_ATTR_ITALIC cells */
+	const char *ot_font_bold_italic; /* optional bold italic version */
 	float       ot_size_pt;   /* its size in points (default 8) */
 	int         ot_fit_cols;  /* if > 0: instead of ot_size_pt, pick the largest pixel size that fits this
 	                           * many columns across the screen's SHORT side (so text is the same physical

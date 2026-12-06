@@ -44,6 +44,8 @@ FLASH_SCREENS=2
 IDLE_MS=1500
 FONT=
 BOLD_FONT=
+ITALIC_FONT=
+BOLD_ITALIC_FONT=
 SMALL_WFM=A2
 LARGE_WFM=GC16
 LARGE_FRACTION=0.25
@@ -60,20 +62,29 @@ if [ -z "$FONT" ] && command -v fc-match >/dev/null 2>&1; then
 fi
 if [ -n "$FONT" ] && [ -f "$FONT" ]; then
 	if [ -n "$COLS" ]; then set -- -T "$FONT" -C "$COLS"; else set -- -T "$FONT" -P "$PT"; fi
-	# bold: the matching bold file, if the font system has a different one
-	if [ -z "$BOLD_FONT" ] && command -v fc-match >/dev/null 2>&1; then
-		BOLD_FONT=$(fc-match -f '%{file}' 'Monospace:bold' 2>/dev/null)
-	fi
-	if [ -n "$BOLD_FONT" ] && [ -f "$BOLD_FONT" ] && [ "$BOLD_FONT" != "$FONT" ]; then
-		set -- "$@" -B "$BOLD_FONT"
-	else
-		BOLD_FONT=
-	fi
+	# bold / italic / bold italic: the matching files, where the font system has different ones
+	style_font() { # style_font SETTING FC_STYLE OPTION
+		f="$1"
+		if [ -z "$f" ] && command -v fc-match >/dev/null 2>&1; then
+			f=$(fc-match -f '%{file}' "Monospace:$2" 2>/dev/null)
+		fi
+		if [ -n "$f" ] && [ -f "$f" ] && [ "$f" != "$FONT" ]; then
+			STYLE_ARGS="$STYLE_ARGS $3 $f"
+			STYLES="$STYLES $2"
+		fi
+	}
+	STYLE_ARGS=
+	STYLES=
+	style_font "$BOLD_FONT" bold -B
+	style_font "$ITALIC_FONT" italic -I
+	style_font "$BOLD_ITALIC_FONT" bold:italic -J
+	# shellcheck disable=SC2086 # font paths on the Kindle have no spaces
+	set -- "$@" $STYLE_ARGS
 else
 	echo "session.sh: no TrueType monospace font found (fc-match: '$FONT'), using the bitmap font"
 	set -- -s "$SIZE"
 fi
-echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-bitmap} ${COLS:+$COLS columns}${PT:+${PT}pt}, bold ${BOLD_FONT:-none}"
+echo "session.sh: $("$RUN/inkterm" -V), rotation $ROT, mode $MODE, font ${FONT:-bitmap} ${COLS:+$COLS columns}${PT:+${PT}pt}, styles:${STYLES:- none}"
 
 # Let KUAL close before we take over.
 sleep 1

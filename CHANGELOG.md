@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 - 2026-12-06
+- Italics and underline. Italic and bold italic text use the matching font files (KindleBlackboxItalic and
+  BoldItalic, found via fc-match; `ITALIC_FONT=` / `BOLD_ITALIC_FONT=` override; `inkterm -I/-J`), falling
+  back to the closest style available. Underlined text gets a line along the bottom of its cells
+  (white on inverse text), including underlined spaces.
+
 ## 0.6.0 - 2026-12-06
 - Bold text. Bold cells (`ls --color`, git, vim, tmux, shell prompts) are drawn with the bold version
   of the font. The launcher finds it like kterm's font (`fc-match 'Monospace:bold'`, i.e.
