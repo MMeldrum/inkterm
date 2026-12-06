@@ -31,7 +31,10 @@ typedef struct {
 	uint8_t font;             /* FBInk bitmap font index; 0 = FBInk's default bitmap font */
 	uint8_t fontmult;         /* FBInk bitmap font scaling; 0 = FBInk's default for the screen */
 	const char *ot_font;      /* path to a TrueType/OpenType font (monospace!); NULL = use the bitmap font */
-	float       ot_size_pt;   /* its size in points (default 8, like kterm) */
+	float       ot_size_pt;   /* its size in points (default 8) */
+	int         ot_fit_cols;  /* if > 0: instead of ot_size_pt, pick the largest pixel size that fits this
+	                           * many columns across the screen's SHORT side (so text is the same physical
+	                           * size in portrait and landscape). kterm's default looks like 60. */
 	bool    set_rotation;     /* rotate the screen while open (restored by ink_close) */
 	uint8_t rotation;         /* quarter turns relative to the orientation at startup:
 	                           * 0 = unchanged, 1 = a quarter turn, 2 = half turn, 3 = a quarter turn the other way.

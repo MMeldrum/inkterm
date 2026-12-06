@@ -12,7 +12,9 @@
  *                               Kindle UI doesn't also receive them.
  *   -T FILE                     TrueType/OpenType monospace font to use (e.g. what kterm uses);
  *                               without it, FBInk's built-in bitmap font is used
- *   -P PT                       size of that font in points (default 8, like kterm)
+ *   -P PT                       size of that font in points (default 8)
+ *   -C N                        instead of -P: size the font so N columns fit across the screen's short
+ *                               side (same physical size in portrait and landscape; kterm's is ~60)
  *   -s N                        bitmap font scaling (bigger N = bigger text, fewer cells)
  *   -r N                        rotate the screen while running, in quarter turns from the Kindle's
  *                               current orientation: 1 and 3 = the two landscape ways, 2 = upside down
@@ -393,7 +395,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -403,11 +405,12 @@ int main(int argc, char **argv)
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
 	int         c;
-	while ((c = getopt(argc, argv, "k:T:P:s:r:f:t:c:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "k:T:P:C:s:r:f:t:c:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
 		case 'T': opt.ot_font = optarg; break;
 		case 'P': opt.ot_size_pt = (float) atof(optarg); break;
+		case 'C': opt.ot_fit_cols = atoi(optarg); break;
 		case 's': opt.fontmult = (uint8_t) atoi(optarg); break;
 		case 'r':
 			if (optarg[0] < '0' || optarg[0] > '3' || optarg[1]) {

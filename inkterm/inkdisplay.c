@@ -319,6 +319,20 @@ static void *display_main(void *arg)
 	return NULL;
 }
 
+/* Measure the character cell of the loaded OT font at S.otc's current size: the width difference
+ * between 20 and 10 zeros is the advance of 10 characters (side bearings cancel out); one line's
+ * box height is the line height. */
+static void measure_cell(int *cw, int *ch)
+{
+	FBInkOTConfig m = S.otc;
+	m.compute_only  = true;
+	FBInkOTFit f10 = { 0 }, f20 = { 0 };
+	fbink_print_ot(S.fd, "0000000000", &m, &S.cfg, &f10);
+	fbink_print_ot(S.fd, "00000000000000000000", &m, &S.cfg, &f20);
+	*cw = (f20.bbox.width - f10.bbox.width) / 10;
+	*ch = f10.bbox.height;
+}
+
 /* ---------- public API (main thread) ---------- */
 
 int ink_open(const ink_options *opt)
@@ -367,16 +381,23 @@ int ink_open(const ink_options *opt)
 		if (fbink_add_ot_font(S.opt.ot_font, FNT_REGULAR) < 0) {
 			fprintf(stderr, "inkdisplay: could not load font %s, using the bitmap font\n", S.opt.ot_font);
 		} else {
-			S.otc.size_pt = S.opt.ot_size_pt > 0 ? S.opt.ot_size_pt : 8.0f;
-			/* Measure the cell: the width difference between 20 and 10 zeros gives the advance of
-			 * 10 characters without side bearings; one line's box height gives the line height. */
-			FBInkOTConfig m = S.otc;
-			m.compute_only  = true;
-			FBInkOTFit f10 = { 0 }, f20 = { 0 };
-			fbink_print_ot(S.fd, "0000000000", &m, &S.cfg, &f10);
-			fbink_print_ot(S.fd, "00000000000000000000", &m, &S.cfg, &f20);
-			int cw = (f20.bbox.width - f10.bbox.width) / 10;
-			int ch = f10.bbox.height;
+			int cw = 0, ch = 0;
+			if (S.opt.ot_fit_cols > 0) {
+				int short_side = (int) (st.view_width < st.view_height ? st.view_width : st.view_height);
+				/* advance scales ~linearly with size: estimate from 100px, then step down until it fits */
+				S.otc.size_px = 100;
+				measure_cell(&cw, &ch);
+				int px = cw > 0 ? (short_side * 100) / (S.opt.ot_fit_cols * cw) + 1 : 0;
+				for (; px > 6; px--) {
+					S.otc.size_px = (unsigned short) px;
+					measure_cell(&cw, &ch);
+					if (cw > 0 && short_side / cw >= S.opt.ot_fit_cols)
+						break;
+				}
+			} else {
+				S.otc.size_pt = S.opt.ot_size_pt > 0 ? S.opt.ot_size_pt : 8.0f;
+				measure_cell(&cw, &ch);
+			}
 			if (cw > 0 && ch > 0 && (int) st.view_width >= cw * 10 && (int) st.view_height >= ch * 4) {
 				S.ot     = true;
 				S.cell_w = cw;
@@ -385,8 +406,12 @@ int ink_open(const ink_options *opt)
 				S.rows   = (int) st.view_height / ch;
 				S.x0     = ((int) st.view_width - S.cols * cw) / 2;
 				S.y0     = ((int) st.view_height - S.rows * ch) / 2;
-				fprintf(stderr, "inkdisplay: font %s at %.1fpt: cell %dx%d px\n", S.opt.ot_font,
-					(double) S.otc.size_pt, cw, ch);
+				if (S.otc.size_px)
+					fprintf(stderr, "inkdisplay: font %s at %upx: cell %dx%d px\n", S.opt.ot_font,
+						(unsigned) S.otc.size_px, cw, ch);
+				else
+					fprintf(stderr, "inkdisplay: font %s at %.1fpt: cell %dx%d px\n", S.opt.ot_font,
+						(double) S.otc.size_pt, cw, ch);
 			} else {
 				fprintf(stderr, "inkdisplay: couldn't measure font %s (cell %dx%d), using the bitmap font\n",
 					S.opt.ot_font, cw, ch);

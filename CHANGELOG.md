@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 - 2026-12-06
+- Text size now matches kterm: kterm shows 60 x 44 in portrait with its default font
+  (KindleBlackbox, which the launcher already picks via fc-match). New `inkterm -C N` sizes the
+  font so N columns fit across the screen's short side, so text is the same physical size in
+  portrait and landscape. The launcher defaults to 60; KUAL "larger text" is 50.
+  `start.sh -w COLUMNS` or `-p POINTS` to choose.
+
 ## 0.4.0 - 2026-12-06
 New
 - TrueType/OpenType fonts, like kterm: `inkterm -T font.ttf -P points`. The character cell size is

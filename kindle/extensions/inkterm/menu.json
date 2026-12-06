@@ -4,7 +4,7 @@
 			{"name": "Start (landscape)",                 "priority": 1, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1"},
 			{"name": "Start (landscape, other way up)",   "priority": 2, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 3"},
 			{"name": "Start (portrait)",                  "priority": 3, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 0"},
-			{"name": "Start (landscape, larger text)",    "priority": 4, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -p 10"},
+			{"name": "Start (landscape, larger text)",    "priority": 4, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -w 50"},
 			{"name": "Start (landscape, full UI stop: slow to exit)", "priority": 5, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/start.sh -r 1 -m stop"},
 			{"name": "Stop inkterm",                      "priority": 6, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/stop.sh"},
 			{"name": "Typing latency test",               "priority": 7, "action": "/bin/sh /mnt/us/extensions/inkterm/bin/typewriter.sh"}
