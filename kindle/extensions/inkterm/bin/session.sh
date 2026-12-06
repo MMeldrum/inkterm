@@ -38,8 +38,16 @@ if ! cp "$D/bin/inkterm" "$RUN/inkterm" || ! chmod +x "$RUN/inkterm"; then
 	rm -rf "$STATE"
 	exit 1
 fi
-# Font: the same one kterm gets when it asks for "Monospace" (override with INKTERM_FONT=/path/to/font.ttf).
-FONT="${INKTERM_FONT:-}"
+# Settings: built-in defaults, then inkterm.conf.default (shipped), then inkterm.conf (yours).
+FLASH_SCREENS=2
+IDLE_MS=1500
+FONT=
+[ -f "$D/inkterm.conf.default" ] && . "$D/inkterm.conf.default"
+[ -f "$D/inkterm.conf" ] && . "$D/inkterm.conf"
+echo "session.sh: settings FLASH_SCREENS=$FLASH_SCREENS IDLE_MS=$IDLE_MS FONT=${FONT:-auto}"
+
+# Font: the same one kterm gets when it asks for "Monospace", unless FONT is set.
+FONT="${INKTERM_FONT:-$FONT}"
 if [ -z "$FONT" ] && command -v fc-match >/dev/null 2>&1; then
 	FONT=$(fc-match -f '%{file}' Monospace 2>/dev/null)
 fi
@@ -94,7 +102,7 @@ if [ "$MODE" = freeze ]; then
 fi
 
 cd /mnt/us
-"$RUN/inkterm" -k auto -r "$ROT" "$@"
+"$RUN/inkterm" -k auto -r "$ROT" -g "$FLASH_SCREENS" -c "$IDLE_MS" "$@"
 echo "session.sh: inkterm exited with status $?"
 
 /bin/sh "$D/bin/restore.sh"

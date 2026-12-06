@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4 - 2026-12-06
+- Settings file. The launcher reads `extensions/inkterm/inkterm.conf.default` (shipped) and then
+  `extensions/inkterm/inkterm.conf` (yours: create it to override anything; deploys never touch it).
+  Settings: `FLASH_SCREENS` (inkterm `-g`), `IDLE_MS` (`-c`), `FONT`.
+
 ## 0.4.3 - 2026-12-06
 - Less ghosting after scrolling. Scrolling redraws the whole terminal with A2, which ghosts more than
   the non-flashing GL16 cleanup can remove. inkterm now keeps track of how much of the terminal has been

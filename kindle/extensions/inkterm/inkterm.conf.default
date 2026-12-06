@@ -1,0 +1,14 @@
+# inkterm settings (defaults). Don't edit this file: deploys overwrite it.
+# To change a setting, put it in inkterm.conf next to this file, e.g.
+#   FLASH_SCREENS=1
+# inkterm.conf is yours; deploys never touch it.
+
+# Full flashing refresh at the next pause once this many screens' worth of fast (A2) updates
+# have built up, e.g. from scrolling. Lower = less ghosting, more flashes. 0 = never.
+FLASH_SCREENS=2
+
+# Pause (milliseconds) before the cleanup refresh after you stop typing.
+IDLE_MS=1500
+
+# Font file. Empty = the one kterm uses ("Monospace" via fc-match).
+FONT=

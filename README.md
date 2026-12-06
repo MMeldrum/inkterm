@@ -33,6 +33,11 @@ on the screen, and resumes them when you exit the shell. The KUAL menu has lands
 entries, and a fallback that stops the Kindle framework entirely (more drastic, slow to come back). Log:
 `extensions/inkterm/inkterm.log`.
 
+## Settings
+
+Put overrides in `extensions/inkterm/inkterm.conf` on the Kindle (see `inkterm.conf.default` for
+the list), e.g. `FLASH_SCREENS=1` for less ghosting after scrolling. `deploy.sh` never overwrites it.
+
 ## Run by hand
 
     inkterm -k auto -r 1 -T /path/to/mono.ttf -P 8 -- mosh you@host   # -r 1 = landscape (quarter turn)
