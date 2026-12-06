@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- `deploy.sh KINDLE_IP [PORT]`: build and copy the KUAL extension to the Kindle over Wi-Fi (SSH + tar).
+
 ## 0.2.1 - 2026-12-06
 Fixes
 - 0.2.0 didn't start on the Kindle. There `/tmp` and `/var/tmp` are the same folder, so the session

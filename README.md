@@ -18,6 +18,13 @@ Produces static ARM binaries in `out/` and copies them into `kindle/extensions/i
 
 ## Install
 
+Over Wi-Fi (start KOReader's SSH server on the Kindle first):
+
+    sh deploy.sh 192.168.1.87          # port 2222 by default; add 22 for usbnetlite
+
+Or by hand:
+
+
 Copy `kindle/extensions/inkterm` into the Kindle's `extensions/` folder (replace any older copy),
 then use KUAL → inkterm → Start. Pair the keyboard first (e.g. kindle-hid-passthrough).
 
