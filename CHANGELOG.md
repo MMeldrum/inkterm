@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3 - 2026-12-06
+- Keyboard layouts for the Bluetooth keyboard: `KEYMAP=us` (default), `uk` (UK PC: " on Shift+2,
+  £ on Shift+3, @ on Shift+', # and ~ beside Enter, \\ and | beside left Shift, ¬ on Shift+`,
+  € on AltGr+4) or `uk-mac` (Apple UK: £ on Shift+3, # on Option+3, € on Option+2, § and ± on
+  the extra key) in inkterm.conf; `inkterm -K`. Keys now map to Unicode characters.
+
 ## 0.5.2 - 2026-12-06
 - The Kindle stays awake while inkterm runs (`lipc-set-prop com.lab126.powerd preventScreenSaver 1`),
   so it doesn't go to the screensaver or drop Wi-Fi mid-session. The previous setting is restored on

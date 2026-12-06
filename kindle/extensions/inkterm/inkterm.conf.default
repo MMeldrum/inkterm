@@ -26,3 +26,7 @@ FONT=
 # Keep the Kindle awake (no screensaver / sleep) while inkterm runs, so it doesn't drop Wi-Fi
 # mid-session. Restored on exit. 0 = let it sleep as usual.
 KEEP_AWAKE=1
+
+# Keyboard layout: us, uk (UK PC keyboard: " on Shift+2, # beside Enter, AltGr+4 = euro),
+# uk-mac (Apple UK keyboard: pound on Shift+3, # on Option+3, euro on Option+2).
+KEYMAP=us

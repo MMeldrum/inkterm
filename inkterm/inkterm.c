@@ -21,6 +21,7 @@
  *                               (restored on exit)
  *   -f N                        FBInk font index
  *   -t TERM                     TERM for the child (default xterm-256color)
+ *   -K LAYOUT                   keyboard layout for -k: us (default), uk (PC), uk-mac (Apple UK)
  *   -c MS                       idle time before the cleanup refresh (default 1500)
  *   -w WFM                      refresh mode for small updates (typing): A2 (default), DU, GL16, GC16, REAGL, AUTO
  *   -W WFM                      refresh mode for large updates (scrolling, redraws): GC16 (default), ...
@@ -193,6 +194,49 @@ static const char key_shifted[KEY_MAX + 1] = {
 	[KEY_SPACE] = ' ', [KEY_102ND] = '|',
 };
 
+/* Active layout: the US tables above, with per-layout overrides. Unicode, so £ € § ¬ work. */
+static uint32_t km_plain[KEY_MAX + 1], km_shift[KEY_MAX + 1];
+static uint32_t km_alt[KEY_MAX + 1]; /* characters typed with AltGr (PC) or Option (Mac); 0 = none */
+static int      km_altgr_is_right_alt;  /* PC layouts: right Alt is AltGr; left Alt stays Meta */
+static int      km_option_is_alt;       /* Mac layouts: Alt (Option) + key types km_alt if defined */
+static int      mod_altgr;
+
+static int keymap_init(const char *name)
+{
+	km_altgr_is_right_alt = 0;
+	km_option_is_alt      = 0;
+	for (int i = 0; i <= KEY_MAX; i++) {
+		km_plain[i] = (unsigned char) key_plain[i];
+		km_shift[i] = (unsigned char) key_shifted[i];
+		km_alt[i]   = 0;
+	}
+	if (!name || !*name || strcmp(name, "us") == 0)
+		return 0;
+	if (strcmp(name, "uk") == 0) { /* UK PC (ISO) */
+		km_shift[KEY_2]          = '"';
+		km_shift[KEY_3]          = 0x00A3; /* £ */
+		km_shift[KEY_APOSTROPHE] = '@';
+		km_shift[KEY_GRAVE]      = 0x00AC; /* ¬ */
+		km_plain[KEY_BACKSLASH]  = '#';    /* the key beside Enter */
+		km_shift[KEY_BACKSLASH]  = '~';
+		km_plain[KEY_102ND]      = '\\'; /* the key beside left Shift */
+		km_shift[KEY_102ND]      = '|';
+		km_alt[KEY_4]            = 0x20AC; /* AltGr+4 = € */
+		km_altgr_is_right_alt    = 1;
+		return 0;
+	}
+	if (strcmp(name, "uk-mac") == 0) { /* Apple UK (ISO) */
+		km_shift[KEY_3]     = 0x00A3; /* £ */
+		km_plain[KEY_102ND] = 0x00A7; /* § ± (the key left of 1 on Apple ISO keyboards) */
+		km_shift[KEY_102ND] = 0x00B1;
+		km_alt[KEY_3]       = '#';    /* Option+3 */
+		km_alt[KEY_2]       = 0x20AC; /* Option+2 = € */
+		km_option_is_alt    = 1;
+		return 0;
+	}
+	return -1;
+}
+
 static int test_bit(const unsigned long *bits, int bit)
 {
 	return (bits[bit / (8 * sizeof(long))] >> (bit % (8 * sizeof(long)))) & 1;
@@ -268,7 +312,14 @@ static void handle_key(int code, int value)
 	switch (code) {
 	case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: mod_shift = down; return;
 	case KEY_LEFTCTRL:  case KEY_RIGHTCTRL:  mod_ctrl  = down; return;
-	case KEY_LEFTALT:   case KEY_RIGHTALT:   mod_alt   = down; return;
+	case KEY_RIGHTALT:
+		if (km_altgr_is_right_alt) {
+			mod_altgr = down;
+			return;
+		}
+		mod_alt = down;
+		return;
+	case KEY_LEFTALT: mod_alt = down; return;
 	case KEY_CAPSLOCK: if (value == 1) caps_lock = !caps_lock; return;
 	}
 	if (!down)
@@ -308,15 +359,22 @@ static void handle_key(int code, int value)
 		return;
 	}
 
-	if (code < 0 || code > KEY_MAX || !key_plain[code])
+	if (code < 0 || code > KEY_MAX || !km_plain[code])
 		return;
-	char ch = key_plain[code];
-	int  is_letter = ch >= 'a' && ch <= 'z';
-	int  shifted   = mod_shift ^ (is_letter && caps_lock);
+	/* AltGr (PC) or Option (Mac) characters, e.g. € or # on UK layouts */
+	if (km_alt[code] && ((mod_altgr && km_altgr_is_right_alt) || (mod_alt && km_option_is_alt))) {
+		vterm_keyboard_unichar(vt, km_alt[code], mod & ~(VTERM_MOD_SHIFT | VTERM_MOD_ALT));
+		return;
+	}
+	uint32_t ch        = km_plain[code];
+	int      is_letter = ch >= 'a' && ch <= 'z';
+	int      shifted   = mod_shift ^ (is_letter && caps_lock);
 	if (shifted)
-		ch = is_letter ? (char) (ch - 'a' + 'A') : key_shifted[code];
+		ch = is_letter ? ch - 'a' + 'A' : km_shift[code];
+	if (!ch)
+		return;
 	/* The shift is already applied to the character, so don't send it as a modifier too. */
-	vterm_keyboard_unichar(vt, (uint32_t) (unsigned char) ch, mod & ~VTERM_MOD_SHIFT);
+	vterm_keyboard_unichar(vt, ch, mod & ~VTERM_MOD_SHIFT);
 }
 
 static int is_modifier(int code)
@@ -433,7 +491,7 @@ static int show_message(const char *text)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
+	fprintf(stderr, "usage: inkterm [-k auto|/dev/input/eventN] [-T font.ttf] [-P points | -C cols] [-s scale] [-r 0-3] [-f font] [-t TERM] [-K us|uk|uk-mac] [-c idle_ms] [-w wfm] [-W wfm] [-l fraction] [-g screens] [-p] [-F] [-M text] [-V] "
 			"[-- command args...]\n");
 }
 
@@ -442,10 +500,12 @@ int main(int argc, char **argv)
 	ink_options opt     = { .idle_cleanup_ms = 1500, .full_flash_every = 20 };
 	const char *term    = "xterm-256color";
 	int         pause_fw = 0;
+	const char *keymap_name = "us";
 	int         c;
-	while ((c = getopt(argc, argv, "k:T:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
+	while ((c = getopt(argc, argv, "k:K:T:P:C:s:r:f:t:c:w:W:l:g:pFM:Vh")) != -1) {
 		switch (c) {
 		case 'k': snprintf(kbd_path_opt, sizeof(kbd_path_opt), "%s", optarg); break;
+		case 'K': keymap_name = optarg; break;
 		case 'T': opt.ot_font = optarg; break;
 		case 'P': opt.ot_size_pt = (float) atof(optarg); break;
 		case 'C': opt.ot_fit_cols = atoi(optarg); break;
@@ -475,6 +535,10 @@ int main(int argc, char **argv)
 		case 'V': printf("inkterm %s\n", INKTERM_VERSION); return 0;
 		default: usage(); return 2;
 		}
+	}
+	if (keymap_init(keymap_name) != 0) {
+		fprintf(stderr, "inkterm: unknown keyboard layout '%s' (us, uk, uk-mac), using us\n", keymap_name);
+		keymap_init("us");
 	}
 	char *default_cmd[] = { "/bin/sh", NULL };
 	char **cmd = (optind < argc) ? argv + optind : default_cmd;
