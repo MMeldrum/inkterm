@@ -407,6 +407,9 @@ static void menu_draw(void)
 	uint32_t cp[34 * 12];
 	uint8_t  at[34 * 12];
 	char     line[64];
+	/* every line of the box starts blank, so nothing uninitialised can show */
+	for (int l = 0; l < h; l++)
+		menu_line(cp, at, w, l, "", INK_ATTR_INVERSE);
 	/* title line: name on the left, battery and time on the right */
 	char      status[32] = "";
 	int       charging, batt = battery_level(&charging);

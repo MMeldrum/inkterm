@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3 - 2026-12-06
+Fixes
+- Stray characters in the menu between "6 Close menu" and the help line: that line of the menu box was
+  never filled in, so it showed leftover memory. Every line of the box now starts blank.
+
 ## 0.7.2 - 2026-12-06
 - The menu's title line shows the battery level (`+` while charging) and the time, since the Kindle's
   status bar is hidden while inkterm runs. Battery comes from the kernel's power_supply, or from
