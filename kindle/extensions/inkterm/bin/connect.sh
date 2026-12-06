@@ -16,7 +16,11 @@ if [ -z "$CLIENT" ]; then
 	exec /bin/sh -l
 fi
 if "$CLIENT" -V 2>&1 | grep -qi openssh; then
-	set -- -p "$PORT" -o ServerAliveInterval=15 -o ServerAliveCountMax=3
+	# Remember host keys on the persistent partition (root's home may not survive a reboot),
+	# so the "authenticity of host" question is asked once, not after every restart.
+	mkdir -p /var/local/inkterm 2>/dev/null
+	set -- -p "$PORT" -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+		-o UserKnownHostsFile=/var/local/inkterm/known_hosts
 else
 	set -- -p "$PORT" -K 15
 fi

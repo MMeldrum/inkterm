@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3 - 2026-12-06
+- OpenSSH: host keys are remembered in `/var/local/inkterm/known_hosts` (persistent), so connecting
+  doesn't ask about the host's authenticity again after a reboot. inkterm.conf explains where to keep
+  `SSH_KEY` (/var/local, not the FAT USB drive, where OpenSSH rejects keys as world-readable).
+
 ## 0.8.2 - 2026-12-06
 New
 - Dark mode: white text on black, done in software so it works on any panel. Toggle with the menu's
