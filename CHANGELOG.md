@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5 - 2026-12-07
+Fixes
+- Ctrl+C ended the inkterm session (it exited cleanly, so not a crash). inkterm now ignores SIGINT itself
+  (set after the shell starts, so Ctrl+C still interrupts programs in the terminal), and the log says
+  why inkterm stopped: the shell exited (with its status), was killed by a signal, or inkterm was
+  told to stop (KUAL Stop).
+
 ## 0.8.4 - 2026-12-06
 - Dropbear (the Kindle's ssh client): known hosts are kept in `/var/local/inkterm/.ssh/known_hosts`
   (persistent) by giving dbclient that as its HOME, since it has no option to move the file.

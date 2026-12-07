@@ -970,10 +970,11 @@ static void resume_framework(void)
 
 /* ---------- main ---------- */
 
+static volatile sig_atomic_t stop_signal; /* which signal stopped us, for the log */
 static void on_signal(int sig)
 {
-	(void) sig;
-	stop_flag = 1;
+	stop_signal = sig;
+	stop_flag   = 1;
 }
 
 /* -F: one full GC16 flash of the current framebuffer contents (used by the launcher on exit) */
@@ -1117,7 +1118,9 @@ int main(int argc, char **argv)
 	vterm_screen_enable_altscreen(vts, 1);
 	vterm_screen_reset(vts, 1);
 
-	signal(SIGINT, on_signal);
+	/* Ctrl+C belongs to the program in the terminal, never to inkterm itself: ignore SIGINT here
+	 * (set after forkpty, so the shell and its programs still get it normally). */
+	signal(SIGINT, SIG_IGN);
 	signal(SIGTERM, on_signal);
 	signal(SIGHUP, on_signal);
 	signal(SIGPIPE, SIG_IGN);
@@ -1210,8 +1213,21 @@ int main(int argc, char **argv)
 	close_keyboard();
 	close_touch();
 	resume_framework();
-	kill(child, SIGHUP);
-	waitpid(child, NULL, WNOHANG);
+	/* say why we stopped: the program in the terminal ended, or we were told to stop */
+	int   wst  = 0;
+	pid_t done = waitpid(child, &wst, WNOHANG);
+	if (stop_signal)
+		fprintf(stderr, "inkterm: stopping on signal %d\n", (int) stop_signal);
+	if (done == child && WIFEXITED(wst))
+		fprintf(stderr, "inkterm: %s exited with status %d\n", cmd[0], WEXITSTATUS(wst));
+	else if (done == child && WIFSIGNALED(wst))
+		fprintf(stderr, "inkterm: %s was killed by signal %d\n", cmd[0], WTERMSIG(wst));
+	else if (!stop_signal)
+		fprintf(stderr, "inkterm: the terminal closed (%s still running)\n", cmd[0]);
+	if (done != child) {
+		kill(child, SIGHUP);
+		waitpid(child, NULL, WNOHANG);
+	}
 
 	ink_stats s;
 	ink_get_stats(&s);
