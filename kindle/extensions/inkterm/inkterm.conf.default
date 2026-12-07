@@ -30,9 +30,9 @@ BOLD_ITALIC_FONT=
 # mid-session. Restored on exit. 0 = let it sleep as usual.
 KEEP_AWAKE=1
 
-# Keyboard layout (default uk-mac): us, uk (UK PC keyboard: " on Shift+2, # beside Enter, AltGr+4 = euro),
+# Keyboard layout: us (default), uk (UK PC keyboard: " on Shift+2, # beside Enter, AltGr+4 = euro),
 # uk-mac (Apple UK keyboard: pound on Shift+3, # on Option+3, euro on Option+2).
-KEYMAP=uk-mac
+KEYMAP=us
 
 # Visual bell: flash the screen inverted when a program rings the bell (Ctrl-G, tab completion
 # with no match, ...). 0 = off.
@@ -45,14 +45,15 @@ TOUCH=1
 TOUCH_FIXES=
 TOUCH_DEBUG=0
 
-# Connect straight to another machine (e.g. your Mac) instead of a Kindle shell: inkterm opens an ssh
-# session there, reconnects if the connection drops, and ends when you log out. Empty = Kindle shell.
-# The Mac needs Remote Login on (System Settings > General > Sharing). With SSH_KEY set to a key file
-# on the Kindle (and its public key in the Mac's ~/.ssh/authorized_keys) there's no password prompt.
+# Connect straight to another computer (SSH_HOST=user@host) instead of a Kindle shell: inkterm opens
+# an ssh session there, reconnects if the connection drops, and ends when you log out. Empty = Kindle
+# shell. The host needs an SSH server (on macOS: System Settings > General > Sharing > Remote Login).
+# With SSH_KEY set to a key file on the Kindle (and its public key in the host's
+# ~/.ssh/authorized_keys) there's no password prompt.
 # Keep the key in /var/local (e.g. /var/local/inkterm/id_mac), not on the USB drive (/mnt/us), which
 # is FAT (OpenSSH rejects keys there as world-readable). With Dropbear (the Kindle's usual client),
 # make it with: dropbearkey -t ed25519 -f /var/local/inkterm/id_mac
-# Use the Mac's IP address in SSH_HOST: the Kindle probably can't look up .local names.
+# Use the host's IP address in SSH_HOST: the Kindle probably can't look up .local names.
 SSH_HOST=
 SSH_PORT=22
 SSH_KEY=

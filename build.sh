@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run this on your Mac:  sh build.sh
+# Run this on your computer (macOS or Linux, with Docker):  sh build.sh
 # Results: out/inkterm and out/typewriter (copy them to the Kindle, e.g. /mnt/us/inkterm/)
 set -eu
 cd "$(dirname "$0")"

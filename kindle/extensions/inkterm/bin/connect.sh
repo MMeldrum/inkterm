@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside inkterm when SSH_HOST is set: a session on the remote machine, reconnecting if the
+# Runs inside inkterm when SSH_HOST is set: a session on the remote computer, reconnecting if the
 # connection drops. Exiting the remote shell normally ends inkterm.
 #   connect.sh HOST [PORT] [KEYFILE]
 HOST="$1"

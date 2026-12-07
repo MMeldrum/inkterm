@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.6 - 2026-12-07
+- Made the repo generic: placeholders instead of a specific Kindle IP in the README, "another computer"
+  instead of "your Mac" for `SSH_HOST` (macOS Remote Login given as an example), and the keyboard
+  layout default is back to `us`. Put `KEYMAP=uk-mac` (or `uk`) in your inkterm.conf to keep a UK layout.
+
 ## 0.8.5 - 2026-12-07
 Fixes
 - Ctrl+C ended the inkterm session (it exited cleanly, so not a crash). inkterm now ignores SIGINT itself

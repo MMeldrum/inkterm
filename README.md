@@ -20,7 +20,7 @@ Produces static ARM binaries in `out/` and copies them into `kindle/extensions/i
 
 Over Wi-Fi (start KOReader's SSH server on the Kindle first):
 
-    sh deploy.sh 192.168.1.87          # port 2222 by default; add 22 for usbnetlite
+    sh deploy.sh KINDLE_IP             # port 2222 by default; add 22 for usbnetlite
 
 Or by hand:
 
@@ -39,13 +39,15 @@ entries, and a fallback that stops the Kindle framework entirely (more drastic, 
 Put overrides in `extensions/inkterm/inkterm.conf` on the Kindle (see `inkterm.conf.default` for
 the list), e.g. `FLASH_SCREENS=1` for less ghosting after scrolling. `deploy.sh` never overwrites it.
 
-## Connect straight to your Mac
+## Connect straight to another computer
 
-Set `SSH_HOST=you@your-mac.local` in `extensions/inkterm/inkterm.conf` (and turn on Remote Login on the
-Mac). Starting inkterm then opens an ssh session there instead of a Kindle shell; if the connection
-drops it offers to reconnect (automatically after 10 s), and logging out ends inkterm. For no password
-prompt, make a key on the Kindle, put its public half in the Mac's `~/.ssh/authorized_keys`, and set
-`SSH_KEY=` to the key file. KUAL → inkterm → "Kindle shell" ignores SSH_HOST.
+Set `SSH_HOST=user@host` in `extensions/inkterm/inkterm.conf` (the host needs an SSH server, e.g.
+Remote Login on macOS). Starting inkterm then opens an ssh session there instead of a Kindle shell; if
+the connection drops it offers to reconnect (automatically after 10 s), and logging out ends inkterm.
+Use the host's IP address: the Kindle probably can't resolve `.local` names. For no password prompt,
+make a key on the Kindle (`dropbearkey` for Dropbear), add its public half to the host's
+`~/.ssh/authorized_keys`, and set `SSH_KEY=` to the key file (keep it under `/var/local`, not the FAT
+USB drive). KUAL → inkterm → "Kindle shell" ignores SSH_HOST.
 
 ## Run by hand
 
