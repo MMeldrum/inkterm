@@ -10,6 +10,28 @@ A low-latency terminal for jailbroken Kindles, meant for use with a Bluetooth ke
   in a pty, keyboard read straight from evdev.
 - **typewriter**: latency test harness.
 
+## How responsive is it?
+
+Measured on a 2022 Kindle (11th gen, MediaTek) with a Bluetooth keyboard, typing a steady stream of
+digits, from key press to the character being fully drawn:
+
+| | inkterm | kterm |
+|---|---|---|
+| Typical delay | ~165 ms (worst ~290 ms) | ~200–250 ms for a single key, rising to ~600–900 ms when typing continuously |
+| Screen updates | one per keystroke | batched, about two a second |
+
+inkterm's figure is its own measurement (KUAL → inkterm → Typing latency test, 25 keys) and matches a
+60 fps video of the same session; kterm's comes from a 60 fps video, using the keyboard's click
+sounds for the key press times. That's one device and a small sample, so read it as "noticeably more
+immediate when typing quickly" rather than as a precise benchmark.
+
+The difference is mostly in approach. kterm is a general-purpose GTK terminal that draws through the
+Kindle's own graphics stack and lets the system decide how to refresh the screen, which gives it
+smooth greyscale text, an on-screen keyboard and no special setup. inkterm is built only for use
+with a physical keyboard: it talks to the e-ink controller directly through FBInk, refreshes just
+the changed characters with the fastest black-and-white mode (A2), and cleans up with a greyscale
+refresh once you pause.
+
 ## Build (macOS or Linux with Docker)
 
     sh build.sh
