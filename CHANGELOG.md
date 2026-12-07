@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.7 - 2026-12-07
+Fixes
+- Caps Lock light out of step (lit when off, unlit when on). While inkterm holds the keyboard the kernel
+  no longer drives its lights, so the light kept whatever state it had. inkterm now sets the light
+  itself: off when it opens the keyboard (matching its own state), on/off with each Caps Lock press,
+  and off again on exit. Keyboards are opened read-write for this (read-only still works, without the light).
+
 ## 0.8.6 - 2026-12-07
 - Made the repo generic: placeholders instead of a specific Kindle IP in the README, "another computer"
   instead of "your Mac" for `SSH_HOST` (macOS Remote Login given as an example), and the keyboard

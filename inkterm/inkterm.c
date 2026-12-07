@@ -200,7 +200,7 @@ static void cb_output(const char *s, size_t len, void *user)
 
 static int  kbd_fd = -1;
 static char kbd_path_opt[256];
-static int  mod_shift, mod_ctrl, mod_alt, caps_lock;
+static int  mod_shift, mod_ctrl, mod_alt;
 
 /* US layout */
 static const char key_plain[KEY_MAX + 1] = {
@@ -283,6 +283,29 @@ static int looks_like_keyboard(int fd)
 	return test_bit(keys, KEY_A) && test_bit(keys, KEY_Z) && test_bit(keys, KEY_SPACE);
 }
 
+/* Caps Lock light. While inkterm holds the keyboard exclusively the kernel no longer drives its
+ * lights, so inkterm sets the Caps Lock light itself to match its own Caps Lock state. */
+static void set_caps_led(int fd, int on)
+{
+	struct input_event ev[2];
+	memset(ev, 0, sizeof(ev));
+	ev[0].type  = EV_LED;
+	ev[0].code  = LED_CAPSL;
+	ev[0].value = on ? 1 : 0;
+	ev[1].type  = EV_SYN;
+	ev[1].code  = SYN_REPORT;
+	if (write(fd, ev, sizeof(ev)) < 0) {
+		/* read-only or no LED: nothing to do */
+	}
+}
+
+static int caps_lock; /* defined here so kbd_opened can reset it */
+static void kbd_opened(int fd)
+{
+	caps_lock = 0; /* start with Caps Lock off, light included */
+	set_caps_led(fd, 0);
+}
+
 /* Ask for key event timestamps on CLOCK_MONOTONIC, to compare with the display's clock. */
 static int kbd_mono_clock;
 static void set_mono_clock(int fd)
@@ -295,10 +318,13 @@ static int open_keyboard(void)
 {
 	char path[300];
 	if (strcmp(kbd_path_opt, "auto") != 0) {
-		int fd = open(kbd_path_opt, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		int fd = open(kbd_path_opt, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0)
+			fd = open(kbd_path_opt, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd >= 0) {
 			ioctl(fd, EVIOCGRAB, 1);
 			set_mono_clock(fd);
+			kbd_opened(fd);
 		}
 		return fd;
 	}
@@ -311,12 +337,15 @@ static int open_keyboard(void)
 		if (strncmp(e->d_name, "event", 5) != 0)
 			continue;
 		snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
-		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0)
+			fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd < 0)
 			continue;
 		if (looks_like_keyboard(fd)) {
 			ioctl(fd, EVIOCGRAB, 1);
 			set_mono_clock(fd);
+			kbd_opened(fd);
 			found = fd;
 			fprintf(stderr, "inkterm: keyboard %s\n", path);
 		} else {
@@ -330,6 +359,7 @@ static int open_keyboard(void)
 static void close_keyboard(void)
 {
 	if (kbd_fd >= 0) {
+		set_caps_led(kbd_fd, 0); /* leave the light off, as the Kindle doesn't use Caps Lock */
 		ioctl(kbd_fd, EVIOCGRAB, 0);
 		close(kbd_fd);
 		kbd_fd = -1;
@@ -629,7 +659,13 @@ static void handle_key(int code, int value)
 		mod_alt = down;
 		return;
 	case KEY_LEFTALT: mod_alt = down; return;
-	case KEY_CAPSLOCK: if (value == 1) caps_lock = !caps_lock; return;
+	case KEY_CAPSLOCK:
+		if (value == 1) {
+			caps_lock = !caps_lock;
+			if (kbd_fd >= 0)
+				set_caps_led(kbd_fd, caps_lock);
+		}
+		return;
 	}
 	if (!down)
 		return;
